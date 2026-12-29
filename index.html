@@ -38,7 +38,8 @@
   </header>
   <aside id="pages" aria-label="Hojas">
     <div id="thumbs"></div>
-    <div id="addRow"><button data-add="p"><i class="sheet p"></i>+ Vertical</button><button data-add="l"><i class="sheet l"></i>+ Horizontal</button></div>
+    <p id="sortTip">Mantén pulsada una hoja para moverla.</p>
+    <div id="addRow"><button data-add="p" data-drop="new" data-v="p"><i class="sheet p"></i>+ Vertical</button><button data-add="l" data-drop="new" data-v="l"><i class="sheet l"></i>+ Horizontal</button></div>
   </aside>
   <div id="stage">
     <div id="page">
@@ -49,6 +50,7 @@
       <svg id="loop" hidden aria-hidden="true"><path/></svg>
       <div id="frame" hidden><b id="grip"></b><b id="gripW"></b></div>
     </div>
+    <div id="strip" hidden></div>
     <nav id="pager">
       <button id="prev" aria-label="Hoja anterior"></button>
       <button id="count" aria-label="Ver todas las hojas" aria-expanded="false"></button>
@@ -58,7 +60,7 @@
     </nav>
   </div>
   <div id="sheetMenu" hidden></div>
-  <div id="layerMenu" hidden><div><h2>Capas</h2><button id="addLayer" class="act"></button></div><ul></ul></div>
+  <div id="layerMenu" hidden><div><h2>Capas</h2><button id="addLayer" class="act" data-drop="newlayer"></button></div><ul></ul></div>
   <footer id="dock">
     <div id="opts"></div>
     <div id="ruler" hidden>
@@ -81,12 +83,6 @@
   <div class="gridSize"><label for="pickG">Tamaño de los cuadros</label><input type="range" id="pickG" min="3" max="25" step="1"><output id="pickGo"></output></div>
   <button id="pickDoc">Abrir PDF o Word</button>
   <button id="pickNo">Cancelar</button>
-</dialog>
-<dialog id="send" aria-labelledby="sendT">
-  <h2 id="sendT">Enviar a otra hoja</h2>
-  <div class="seg" id="sendK"><button data-k="move">Mover</button><button data-k="copy">Copiar</button></div>
-  <div id="sendTo"></div>
-  <button id="sendNo">Cancelar</button>
 </dialog>
 <input id="docFile" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
 <div id="toast" role="status" hidden></div>
