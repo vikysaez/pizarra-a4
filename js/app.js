@@ -730,8 +730,9 @@ $('docFile').onchange = async e => {
   const f = e.target.files[0], into = docInto && board && board.id; e.target.value = ''; if (!f || askDoc.busy) return; askDoc.busy = true;
   const say = t => { toast(t); clearTimeout(toast.t); };
   try {
-    if (isCopy(f)) {
-      say('Abriendo la pizarra…'); const id = into || uid(), c = await readCopy(f, id); if (into && (!board || board.id !== into)) throw { code: 'gone' };
+    const inside = isCopy(f) ? f : await dataInPdf(f);
+    if (inside) {
+      say('Abriendo la pizarra…'); const id = into || uid(), c = await readCopy(inside, id); if (into && (!board || board.id !== into)) throw { code: 'gone' };
       if (into) { await loadAssets(c.pages); closeEdit(); const n = [...pages]; n.splice(cur + 1, 0, ...c.pages); commit(n, cur + 1); sels = []; matchInk(); refresh(true); } else { keep(); await openBoard(await create(c.name || 'Pizarra', c.pages, id)); }
       return toast('Pizarra abierta');
     }
@@ -876,15 +877,16 @@ $('sheetMenu').onchange = e => {
   if (e.target.id === 'finger') { prefs.finger = e.target.checked; prefs.penSeen = true; savePrefs(); } };
 
 /* ---------- PDF ---------- */
-const fileName = b => ((b.name || '').trim() || 'Pizarra').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Pizarra';
-async function pdfOf(b, list, step = () => {}) {
+const EDIT = ' (editable)', fileName = b => ((b.name || '').trim() || 'Pizarra').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Pizarra';
+async function pdfOf(b, list, step = () => {}, edit) {
   await loadAssets(list); await Ink.loadFonts(); const out = [];
   for (const [i, p] of list.entries()) {
     step(i + 1, list.length); await new Promise(r => setTimeout(r));
     const c = Ink.compose(p, 2.2, bitmaps), q = await new Promise(r => c.toBlob(r, 'image/jpeg', .92));
     out.push({ jpeg: new Uint8Array(await q.arrayBuffer()), w: c.width, h: c.height, landscape: p.o === 'l' }); c.width = 0;
   }
-  return new File([makePdf(out, (b.name || '').trim() || 'Pizarra')], fileName(b) + '.pdf', { type: 'application/pdf' });
+  const data = edit && new Uint8Array(await (await copyOf(b, list)).arrayBuffer());
+  return new File([makePdf(out, (b.name || '').trim() || 'Pizarra', data)], fileName(b) + (edit ? EDIT : '') + '.pdf', { type: 'application/pdf' });
 }
 const ios = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 async function handOver(file) { // en iPad, la hoja de compartir permite guardar en Archivos; en los demás, descarga
@@ -898,8 +900,9 @@ $('pdf').onclick = async () => {
   finally { btn.disabled = false; lab.textContent = 'PDF'; }
 };
 
-/* ---------- Copia editable (.pizarra) ---------- */
-// Un JSON con las hojas y sus fotos, para volver a abrirla y seguir editando en cualquier dispositivo.
+/* ---------- Copia editable ---------- */
+// Un JSON con las hojas y sus fotos, para volver a abrirla y seguir editando en cualquier dispositivo. Va dentro de un PDF, porque en Android
+// OneDrive no se ofrece para archivos .pizarra; los .pizarra sueltos de antes se siguen abriendo y actualizando.
 async function copyOf(b, list) {
   const ids = new Set(list.flatMap(p => p.items.filter(i => i.t === 'i').map(i => i.asset))), parts = [JSON.stringify({ app: 'pizarra-a4', v: 1, name: b.name || '', pages: list }).slice(0, -1), ',"assets":[']; let n = 0;
   for (const id of ids) { const a = await Store.get('assets', id); if (!a) continue; const u = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(new Blob([a.data], { type: a.type })); }); parts.push((n++ ? ',' : '') + JSON.stringify({ id, type: a.type, data: u.slice(u.indexOf(',') + 1) })); }
@@ -914,8 +917,8 @@ async function readCopy(f, to) { // con identificadores nuevos, para que abrirla
 }
 
 /* ---------- Guardar siempre en el mismo archivo ---------- */
-// Cada pizarra recuerda su archivo {id, kind: 'pdf' | 'copy', handle, name, auto, dirty}. Donde el navegador no deja escribir en un archivo (iPad, Firefox) handle es null y se entrega con el mismo nombre.
-const files = new Map(), canPick = 'showSaveFilePicker' in window, KIND = { pdf: ['PDF', 'application/pdf', '.pdf'], copy: ['Pizarra para seguir editando', 'application/json', '.pizarra'] };
+// Cada pizarra recuerda su archivo {id, kind: 'pdf' | 'edit' (PDF que lleva la pizarra dentro) | 'copy' (.pizarra, de antes), handle, name, auto, dirty}. Donde el navegador no deja escribir en un archivo (iPad, Firefox) handle es null y se entrega con el mismo nombre.
+const files = new Map(), canPick = 'showSaveFilePicker' in window, KIND = { pdf: ['PDF', 'application/pdf', '.pdf'], edit: ['PDF editable', 'application/pdf', EDIT + '.pdf'], copy: ['Pizarra para seguir editando', 'application/json', '.pizarra'] };
 const fileKey = id => 'file:' + id, openOf = id => board && board.id === id ? { board, pages } : guest && guest.board.id === id ? guest : null;
 const putFile = (id, f) => { files.set(id, f); drawSave(); return Store.put('pages', f).catch(() => {}); }; // si no se puede recordar, vale hasta cerrar
 async function loadFile(id) { const f = await Store.get('pages', fileKey(id)); if (f) files.set(id, f); else files.delete(id); drawSave(); if (f && f.auto && f.dirty) later(id); }
@@ -932,7 +935,7 @@ async function autoSave(b, list) {
 async function writeFile(b, list, f, step) {
   if (writeFile.busy) throw { code: 'busy' }; writeFile.busy = true;
   try {
-    const file = f.kind === 'pdf' ? await pdfOf(b, list, step) : await copyOf(b, list);
+    const file = f.kind === 'copy' ? await copyOf(b, list) : await pdfOf(b, list, step, f.kind === 'edit');
     if (f.handle) { const w = await f.handle.createWritable(); try { await w.write(file); await w.close(); } catch (e) { await w.abort().catch(() => {}); throw e; } } else await handOver(file); // reemplaza lo que hubiera
     const o = openOf(b.id), g = files.get(b.id); await putFile(b.id, { ...(g && g.handle === f.handle && g.kind === f.kind ? g : f), dirty: !!o && o.pages !== list });
   } finally { writeFile.busy = false; }
@@ -952,10 +955,10 @@ async function saveFile(f, first) {
 function setAuto(id, auto) { const f = files.get(id); if (!f) return; putFile(id, { ...f, auto }); if (auto && f.dirty) later(id, 500); toast(auto ? `Se guardará solo en «${f.name}» mientras trabajas` : 'Solo se guardará cuando toques el disquete'); }
 async function pickFile(kind) {
   const b = board, [desc, type, ext] = KIND[kind]; let handle = null, name = fileName(b) + ext;
-  if (canPick) try { handle = await showSaveFilePicker({ id: 'pizarra', suggestedName: name, types: [{ description: desc, accept: { [type]: [ext] } }] }); name = handle.name; } catch (e) { return e.name === 'AbortError' ? undefined : toast('Este navegador no deja elegir el sitio'); }
+  if (canPick) try { handle = await showSaveFilePicker({ id: 'pizarra', suggestedName: name, types: [{ description: desc, accept: { [type]: [ext.slice(ext.lastIndexOf('.'))] } }] }); name = handle.name; } catch (e) { return e.name === 'AbortError' ? undefined : toast('Este navegador no deja elegir el sitio'); }
   if (!board || board.id !== b.id) return; const old = files.get(b.id); await saveFile({ id: fileKey(b.id), kind, handle, name, auto: !!(old && old.auto && handle), dirty: true }, !(old && old.auto));
 }
-function chooseFile() { if (!board) return; menu('¿Qué quieres guardar?', [['El PDF', () => pickFile('pdf')], ['Una copia para seguir editando', () => pickFile('copy')]]); if (canPick) $('menu').querySelector('h2').after(mk('p', 'hint', 'Elige el sitio una vez. Después, el disquete reemplaza siempre ese mismo archivo.')); }
+function chooseFile() { if (!board) return; menu('¿Qué quieres guardar?', [['PDF normal', () => pickFile('pdf')], ['PDF para seguir editando', () => pickFile('edit')]]); if (canPick) $('menu').querySelector('h2').after(mk('p', 'hint', 'Elige el sitio una vez. Después, el disquete reemplaza siempre ese mismo archivo. El PDF para seguir editando lleva dentro la pizarra entera, también los pósits y las capas ocultas.')); }
 function fileMenu(id) {
   const f = files.get(id); if (!f || !board || board.id !== id) return;
   menu(f.name, [f.handle && [f.auto ? 'Dejar de guardar solo' : 'Que se guarde solo', () => setAuto(id, !f.auto)], ['Cambiar el sitio o el formato', chooseFile], ['Olvidar este archivo', () => { files.delete(id); Store.del('pages', fileKey(id)); drawSave(); toast('El archivo sigue donde estaba, pero ya no se actualizará'); }]]);
