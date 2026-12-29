@@ -66,7 +66,8 @@ function toast(msg, act, fn) {
 
 /* ---------- Guardar ---------- */
 let saveT, saving = Promise.resolve();
-const queueSave = () => { changed(); clearTimeout(saveT); saveT = setTimeout(flush, 400); };
+const queueSave = () => { changed(); clearTimeout(saveT); saveT = setTimeout(calm, 400, flush); };
+function calm(fn) { if (act) { const again = () => calm(fn); if (fn === flush) saveT = setTimeout(again, 250); else thumbT = setTimeout(again, 250); } else fn(); } // nada pesado a mitad de un trazo
 function flush() {
   clearTimeout(saveT); if (!board) return saving;
   const b = { ...board, pageIds: pages.map(p => p.id), updated: Date.now() }, ps = pages, keep = new Set(b.pageIds), done = saved; // done: con dos pizarras abiertas, cada una lleva la cuenta de lo suyo
@@ -108,27 +109,57 @@ const ctx = {}; for (const [k, id] of [['below', 'cBelow'], ['base', 'cBase'], [
 function sizeCanvas() {
   const { w, h } = Ink.sizeOf(page()), top = layerAt() === page().layers.length - 1;
   $('page').style.width = w + 'px'; $('page').style.height = h + 'px';
-  for (const k in ctx) { const c = ctx[k].canvas, none = top && (k === 'glass' || k === 'above'), W = none ? 1 : w * RES, H = none ? 1 : h * RES; c.hidden = none; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } ctx[k].setTransform(RES, 0, 0, RES, 0, 0); }
+  for (const k in ctx) { const c = ctx[k].canvas, none = top && (k === 'glass' || k === 'above'), W = none ? 1 : w * RES, H = none ? 1 : h * RES; c.hidden = none; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; painted = null; } ctx[k].setTransform(RES, 0, 0, RES, 0, 0); }
   const b = Ink.hlBlend(page()); $('cHl').style.mixBlendMode = b.op === 'multiply' ? 'multiply' : 'normal'; $('cGlass').style.mixBlendMode = 'multiply'; $('cHl').style.opacity = b.alpha;
+}
+// Lo último pintado. Si en la misma hoja solo cambian unos trazos de la capa activa, se repinta solo el trozo que ocupan.
+let painted = null, live = null;
+const boxOf = i => { const b = Pick.box(i), m = i.t === 's' ? i.size : 8; return { x: b.x - m, y: b.y - m, w: b.w + 2 * m, h: b.h + 2 * m }; }; // con margen: pincel y lápiz pueden salir más anchos que su grosor
+function patchOf(p, mine, w, h) {
+  const o = painted, sketch = live && live.pts.length ? { ...live, pts: [...live.pts] } : null; if (!act) live = null;
+  if (!o || ['id', 'o', 'bg', 'paper', 'g', 'layers', 'active'].some(k => o.p[k] !== p[k])) return null;
+  const A = new Set(o.p.items), B = new Set(p.items); for (const [X, Y] of [[o.p.items, B], [p.items, A]]) for (const i of X) if (!Y.has(i) && i.l !== p.active) return null;
+  const M = new Set(o.mine), N = new Set(mine), ch = [...o.mine.filter(i => !N.has(i)), ...mine.filter(i => !M.has(i))]; if (sketch) ch.push(sketch); if (!ch.length || ch.length > 60) return null;
+  const same = o.mine.filter(i => N.has(i)), now = mine.filter(i => M.has(i)); if (same.some((i, k) => i !== now[k])) return null; // ha cambiado el orden
+  const b = ch.map(boxOf), x = Math.max(0, Math.floor(Math.min(...b.map(q => q.x)))), y = Math.max(0, Math.floor(Math.min(...b.map(q => q.y)))), x2 = Math.min(w, Math.ceil(Math.max(...b.map(q => q.x + q.w)))), y2 = Math.min(h, Math.ceil(Math.max(...b.map(q => q.y + q.h))));
+  return { x, y, w: Math.max(0, x2 - x), h: Math.max(0, y2 - y) };
+}
+function drawPatch(b, mine) {
+  if (!b.w || !b.h) return; const K = [ctx.fill, ctx.hl, ctx.ink]; for (const c of K) { c.save(); c.beginPath(); c.rect(b.x, b.y, b.w, b.h); c.clip(); c.clearRect(b.x, b.y, b.w, b.h); }
+  for (const i of mine) if ((i.t === 's' || i.t === 'f' || i.t === 'i' && i.e) && Pick.meet(boxOf(i), b)) Ink.stroke(i, ctx); for (const c of K) c.restore();
+}
+function lighten() { // los lienzos vacíos no se componen: en la tablet cada uno cuesta tanto como la hoja entera
+  const its = layer().hidden ? [] : mineItems(), s = act && act.s, has = { base: i => i.t === 'i' && !i.e, fill: i => i.t === 'f' || i.t === 'i' && i.e, hl: i => i.tool === 'hl', text: i => i.t === 't' };
+  for (const k in has) ctx[k].canvas.hidden = !(its.some(has[k]) || s && has[k](s));
+}
+function snapshot(k) { // la hoja tal como está en pantalla, sin volver a dibujar sus trazos. null si ahora no vale
+  const p = page(); if (!painted || painted.p.id !== p.id || lifted || editing || act) return null; const { w, h } = Ink.sizeOf(p), c = document.createElement('canvas'), g = c.getContext('2d'), b = Ink.hlBlend(p); c.width = Math.round(w * k); c.height = Math.round(h * k); g.imageSmoothingQuality = 'high';
+  for (const n of ['below', 'base', 'fill', 'hl', 'ink', 'text', 'glass', 'above']) { const q = ctx[n].canvas; if (q.hidden || q.width < 2) continue; g.globalCompositeOperation = n === 'hl' ? b.op : n === 'glass' ? 'multiply' : 'source-over'; g.globalAlpha = n === 'hl' ? b.alpha : 1; g.drawImage(q, 0, 0, c.width, c.height); }
+  return c;
 }
 function paint(what = 'all') {
   const p = page(), at = layerAt(), { w, h } = Ink.sizeOf(p), mine = layer().hidden ? [] : Ink.itemsOf(p, layer()).filter(i => !lifted || !lifted.includes(i.id));
-  if (what === 'all' || what === 'paper') { Ink.paper(ctx.below, p); Ink.flatten(ctx.below, p, p.layers.slice(0, at), bitmaps); }
-  if (what === 'all' && at < p.layers.length - 1) { ctx.glass.clearRect(0, 0, w, h); ctx.above.clearRect(0, 0, w, h); Ink.flatten(ctx.above, p, p.layers.slice(at + 1), bitmaps, ctx.glass); }
+  const bit = what === 'paper' || what === 'text' ? null : patchOf(p, mine, w, h);
+  if (what === 'all' && !bit || what === 'paper') { Ink.paper(ctx.below, p); Ink.flatten(ctx.below, p, p.layers.slice(0, at), bitmaps); }
+  if (what === 'all' && !bit && at < p.layers.length - 1) { ctx.glass.clearRect(0, 0, w, h); ctx.above.clearRect(0, 0, w, h); Ink.flatten(ctx.above, p, p.layers.slice(at + 1), bitmaps, ctx.glass); }
   if (what === 'paper') return;
   if (what !== 'text' && what !== 'ink') Ink.drawPhotos(ctx.base, p, mine, bitmaps);
-  if (what === 'all' || what === 'ink' || what === 'mine') Ink.drawInk(ctx, p, mine);
+  if (what === 'all' || what === 'ink' || what === 'mine') { bit ? drawPatch(bit, mine) : Ink.drawInk(ctx, p, mine); painted = { p, mine }; }
   if (what !== 'ink') Ink.drawText(ctx.text, p, mine, editing && editing.id);
+  lighten();
 }
 const thumbCache = new WeakMap(); // las hojas no se modifican, se sustituyen: la referencia vale de clave
-function thumb(p) { if (!thumbCache.has(p)) thumbCache.set(p, Ink.compose(p, .3, bitmaps)); const src = thumbCache.get(p), c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); return c; }
+function thumb(p) { if (!thumbCache.has(p)) thumbCache.set(p, board && p === page() && snapshot(.3) || Ink.compose(p, .3, bitmaps)); const src = thumbCache.get(p), c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); return c; }
 let thumbT;
-const queueThumbs = () => { clearTimeout(thumbT); thumbT = setTimeout(drawThumbs, 500); };
+const queueThumbs = () => { clearTimeout(thumbT); thumbT = setTimeout(calm, 500, drawThumbs); };
 const thumbsVisible = () => getComputedStyle($('pages')).display !== 'none';
+const sheetSig = () => pages.map(p => p.id + p.o).join() + '|' + cur + '|' + other;
 function drawThumbs() {
   if (sorting) return; if (board) drawLayers();
   if (!board || !thumbsVisible()) return;
-  const box = $('thumbs'), top = box.scrollTop, left = box.scrollLeft; box.textContent = '';
+  const box = $('thumbs'), sig = sheetSig();
+  if (drawThumbs.sig === sig && box.children.length === pages.length) { pages.forEach((p, i) => { if (drawThumbs.of[i] !== p) box.children[i].firstElementChild.replaceChildren(thumb(p)); }); drawThumbs.of = pages; return; } // mismas hojas: solo cambia el dibujo
+  drawThumbs.sig = sig; drawThumbs.of = pages; const top = box.scrollTop, left = box.scrollLeft; box.textContent = '';
   pages.forEach((p, i) => {
     const d = document.createElement('div'); d.className = 'th'; d.dataset.o = p.o; d.dataset.drop = 'page'; d.dataset.v = i; if (i === cur) d.setAttribute('aria-current', 'true'); if (p.id === other) d.classList.add('also');
     const go = document.createElement('button'); go.className = 'go'; go.setAttribute('aria-label', 'Ir a la hoja ' + (i + 1)); go.append(thumb(p)); go.onclick = () => goTo(i);
@@ -145,14 +176,14 @@ function drawThumbs() {
   if (drawThumbs.at !== cur) { drawThumbs.at = cur; const c = box.children[cur]; if (c.offsetTop < box.scrollTop || c.offsetTop + c.offsetHeight > box.scrollTop + box.clientHeight || c.offsetLeft + c.offsetWidth > box.scrollLeft + box.clientWidth || c.offsetLeft < box.scrollLeft) c.scrollIntoView({ block: 'nearest', inline: 'center' }); }
 }
 function refresh(refit) {
-  note = null; const flip = track(); sizeCanvas(); paint(); if (flip) applyView(); else if (refit) fit(); ui(); drawThumbs();
+  note = null; const flip = track(); sizeCanvas(); paint(); if (flip) applyView(); else if (refit) fit(); ui(); drawThumbs.sig === sheetSig() && thumbsVisible() ? (drawLayers(), queueThumbs()) : drawThumbs();
 }
 function ui() {
   $('undo').disabled = !undo.length; $('redo').disabled = !redo.length;
   $('prev').disabled = cur === 0; $('next').disabled = cur === pages.length - 1;
   $('count').textContent = `${cur + 1} de ${pages.length}`;
   $('editor').classList.toggle('mini', prefs.dockMin); $('editor').classList.toggle('busy', !!(editing || noteEdit || note || sels.length || optsOpen)); $('editor').classList.toggle('nopages', prefs.pagesMin);
-  drawOther(); drawTabs(); drawNotes(); drawFrame(); drawTools(); drawOpts(); if (!$('sheetMenu').hidden) drawMenu();
+  if (painted && painted.p.id === page().id) lighten(); drawOther(); drawTabs(); drawNotes(); drawFrame(); drawTools(); drawOpts(); if (!$('sheetMenu').hidden) drawMenu();
 }
 
 /* ---------- Vista: zoom y desplazamiento ---------- */
@@ -215,7 +246,7 @@ function changeOther() { // tocar el nombre de la otra mitad
   menu('¿Qué pones en esta mitad?', [...its, ['Otra pizarra…', () => pickBoard(setGuest)], guest ? ['Otra hoja de «' + (board.name || 'Sin nombre') + '»', twoPages] : null]);
 }
 function swapBoard(quiet) {
-  if (document.activeElement === $('name')) $('name').blur(); closeEdit(); flush(); const g = guest; guest = grab(); wear(g); swapSide(); if (!quiet) { refresh(); applyView(); }
+  if (document.activeElement === $('name')) $('name').blur(); closeEdit(); flush(); keepPic(); const g = guest; guest = grab(); wear(g); swapSide(); if (!quiet) { refresh(); applyView(); }
 }
 const toOther = () => guest ? swapBoard() : goTo(numOf(other));
 function track() { // al cambiar de hoja: recuerda la anterior; dice si se ha pasado a la del otro lado
@@ -224,6 +255,7 @@ function track() { // al cambiar de hoja: recuerda la anterior; dice si se ha pa
   else if (other && !hasPage(other)) { other = near(); ov.fitted = true; }
   if (!other && !guest) { $('panes').className = ''; parked = false; } return flip;
 }
+function keepPic() { if ((other || guest) && !parked) { const k = Math.min(RES, Math.ceil(view.z * devicePixelRatio * 4) / 4), c = snapshot(k); keepPic.p = c && page(); keepPic.c = c; } } // al cambiar de mitad, la que se deja ya está dibujada
 function drawOther() {
   const open = !!(other || guest), on = open && !parked, sb = $('splitBtn'), wb = $('swapBtn'); $('panes').classList.toggle('two', on); $('other').hidden = !on;
   sb.setAttribute('aria-pressed', on); sb.title = on ? 'Minimizar la otra' : open ? 'Ver las dos a la vez' : 'Dividir la pantalla'; sb.setAttribute('aria-label', sb.title);
@@ -233,7 +265,7 @@ function drawOther() {
   const p = otherPage(); if (!p) return; if (ov.fitted) fitTo(ov, p, $('other')); const { w, h } = Ink.sizeOf(p), el = $('oPage'), k = Math.min(RES, Math.ceil(ov.z * devicePixelRatio * 4) / 4);
   el.style.cssText = `width:${w}px;height:${h}px;transform:translate(${ov.x}px,${ov.y}px) scale(${ov.z});--inv:${1 / ov.z}`; $('other').dataset.v = guest ? 'guest' : numOf(other); $('oNum').firstChild.data = n; $('oNum').title = 'Cambiar lo que hay en esta mitad';
   if (drawOther.p === p && drawOther.k === k) return; drawOther.p = p; drawOther.k = k;
-  const c = Ink.compose(p, k, bitmaps), o = $('oPic'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0);
+  const c = keepPic.p === p && keepPic.c || Ink.compose(p, k, bitmaps), o = $('oPic'); keepPic.p = keepPic.c = null; o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0);
   $('oNotes').replaceChildren(...(p.notes || []).map(n => { const e = noteShell(n); styleNote(e, n); return e; }));
 }
 function setSplit() { parked = false; view.fitted = ov.fitted = true; $('panes').className = ''; ui(); fit(); drawOther(); drawThumbs(); }
@@ -316,7 +348,7 @@ stage.addEventListener('pointerdown', e => {
   if (isDraw(t)) {
     const tool = e.pointerType === 'pen' && (e.buttons & 32) ? 'eraser' : t; // extremo goma del lápiz
     const s = { id: uid(), l: page().active, t: 's', tool, color: prefs.color[tool], size: prefs.size[tool], pts: [] };
-    act = { k: 'draw', id, s, n: 0, pen: e.pointerType === 'pen', time: e.timeStamp, p: tool === 'brush' ? .25 : .5 };
+    act = { k: 'draw', id, s, n: 0, pen: e.pointerType === 'pen', time: e.timeStamp, p: tool === 'brush' ? .25 : .5 }; live = s; lighten();
     if (prefs.ruler && tool !== 'eraser') { a0(); act.fix = toPage(e); drawFixed(act.fix); } else { addPoint(e); waitHold(e); }
   } else if (t === 'text') act = { k: 'tap', id, x, y, p: local(e), was };
   else if (t === 'fill') act = { k: 'tap', id, x, y, p: local(e) };
@@ -734,7 +766,7 @@ $('opts').addEventListener('change', e => { if (e.target.id === 'anyColor') draw
 function delSel() { if (sels.length) change(items => { const gone = sels; sels = []; return items.filter(i => !gone.includes(i.id)); }); }
 
 /* ---------- Hojas ---------- */
-function goTo(i) { if (i < 0 || i >= pages.length) return; closeEdit(); const o = page().o; cur = i; sels = []; matchInk(); refresh(true); }
+function goTo(i) { if (i < 0 || i >= pages.length) return; closeEdit(); keepPic(); const o = page().o; cur = i; sels = []; matchInk(); refresh(true); }
 function matchInk() { // tinta negra en pizarra oscura no se vería, ni blanca en papel
   const dark = !!PAPERS[page().paper].dark; for (const k in prefs.color) if (k !== 'hl' && k !== 'fill' && k !== 'note' && prefs.color[k] === (dark ? BLACK : WHITE)) prefs.color[k] = dark ? WHITE : BLACK; savePrefs();
 }
@@ -885,13 +917,18 @@ async function joinDown() {
   commit(withPage({ ...p, layers: p.layers.filter(l => l !== up), active: low.id, items: [...p.items.filter(x => x.l !== up.id && x.l !== low.id), ...base, ...top.map(x => ({ ...x, l: low.id }))] }));
   refresh(); toast(`Capas unidas en «${low.name}»`, 'Deshacer', () => travel(undo, redo));
 }
+const layerPics = new Map();
+function layerPic(p, l) {
+  const its = Ink.itemsOf(p, l), o = layerPics.get(l.id); if (o && o.bg === p.bg && o.paper === p.paper && o.g === p.g && o.o === p.o && o.its.length === its.length && o.its.every((x, i) => x === its[i])) return o.pic;
+  const pic = Ink.compose(p, .12, bitmaps, [{ ...l, hidden: false }]); if (layerPics.size > 40) layerPics.clear(); layerPics.set(l.id, { bg: p.bg, paper: p.paper, g: p.g, o: p.o, its, pic }); return pic;
+}
 function drawLayers() {
   if (sorting || $('layerMenu').hidden || $('layerMenu').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
   const p = page(), n = p.layers.length, btn = (cls, icon, label, fn, off) => { const b = document.createElement('button'); b.className = cls; b.innerHTML = icon; b.title = label; b.setAttribute('aria-label', label); b.disabled = !!off; b.onclick = fn; return b; };
   $('addLayer').disabled = n >= 12;
   $('layerMenu').querySelector('ul').replaceChildren(...p.layers.map((l, i) => {
     const li = document.createElement('li'), on = l.id === p.active; li.dataset.drop = 'layer'; li.dataset.v = l.id; if (on) li.setAttribute('aria-current', 'true'); if (l.hidden) li.className = 'off';
-    const row = document.createElement(on ? 'div' : 'button'); row.className = 'pickL'; row.append(Ink.compose(p, .12, bitmaps, [{ ...l, hidden: false }]));
+    const row = document.createElement(on ? 'div' : 'button'); row.className = 'pickL'; row.append(layerPic(p, l));
     if (on) { const f = document.createElement('input'); f.value = l.name; f.maxLength = 40; f.setAttribute('aria-label', 'Nombre de la capa'); f.onchange = () => { const v = f.value.trim(); v ? setLayer(l.id, { name: v }) : f.value = l.name; $('undo').disabled = !undo.length; }; f.onkeydown = e => { if (e.key === 'Enter') f.blur(); }; row.append(f); }
     else { const s = document.createElement('span'); s.textContent = l.name; row.append(s); row.onclick = () => { closeEdit(); sels = []; activate(l.id); ui(); }; }
     const hold = document.createElement('i'); hold.className = 'hold'; hold.innerHTML = I.hold; hold.title = 'Arrastra para ordenar';
