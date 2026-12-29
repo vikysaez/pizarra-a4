@@ -615,7 +615,9 @@ function drawRuler() {
 $('rAngle').oninput = e => setAngle(+e.target.value); $('rNum').oninput = e => setAngle(+e.target.value); $('rNum').onblur = drawRuler; $('rNum').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 $('rLess').onclick = () => setAngle(prefs.angle - 1); $('rMore').onclick = () => setAngle(prefs.angle + 1); $('rQuick').onclick = e => { if (e.target.dataset.a) setAngle(+e.target.dataset.a); };
 const swatches = (list, val) => `<div class="sw">${list.map(([c, n]) => `<button data-color="${c}" aria-label="${n}" title="${n}" aria-pressed="${c === val}"><i style="background:${c}"></i></button>`).join('')}<label class="any" title="Otro color" aria-pressed="${!!val && !list.some(c => c[0] === val)}"><i></i><input type="color" id="anyColor" aria-label="Otro color" value="${esc(val || '#888888')}"></label></div>`;
-const slider = (min, max, val) => `<div class="size"><em><i></i></em><input type="range" id="size" aria-label="Grosor o tamaño" min="${min}" max="${max}" step="${max < 20 ? .5 : 1}" value="${val}"></div>`;
+// La barra va por proporción: lo fino se elige con precisión y lo gordo llega lejos.
+const toSlide = (v, a, b) => 100 * Math.log(clamp(v, a, b) / a) / Math.log(b / a), fromSlide = s => { const a = +s.dataset.min, v = a * Math.pow(s.dataset.max / a, s.value / 100); return v < 20 ? Math.round(v * 2) / 2 : Math.round(v); };
+const slider = (min, max, val) => `<div class="size"><em><i></i></em><input type="range" id="size" aria-label="Grosor o tamaño" min="0" max="100" step=".5" value="${toSlide(val, min, max)}" data-min="${min}" data-max="${max}"><output>${val}</output></div>`;
 const fonts = val => `<div class="seg">${Object.entries(FONTS).map(([k, f]) => `<button data-font="${k}" style='font-family:${f.css}' aria-pressed="${k === val}">${f.name}</button>`).join('')}</div>`;
 const SELACT = '<button class="act" data-do="dup">Duplicar</button><button class="act" data-do="del">Eliminar</button><p class="tip">Arrástralo sobre otra hoja para pegarlo allí.</p>';
 function drawOpts() {
@@ -633,7 +635,10 @@ function drawOpts() {
   } else h = `<div class="seg"><button data-do="whole" aria-pressed="${!prefs.part}">Cosas enteras</button><button data-do="part" aria-pressed="${!!prefs.part}">Solo lo de dentro</button></div><p>${prefs.part ? 'Rodea un trozo: se corta por donde traces.' : 'Traza por encima de algo o rodéalo.'} Luego arrástralo.</p>`;
   o.innerHTML = h; dot();
 }
-function dot() { const s = $('size'), i = $('opts').querySelector('em i'); if (!s) return; const d = clamp(s.value * (prefs.tool in TOOLS ? Math.max(view.z, .5) : .4), 2, 34); i.style.width = i.style.height = d + 'px'; }
+function showSize(v) { // el grosor real, en medio de la hoja, mientras se mueve la barra
+  const e = $('bigDot'), d = v * view.z; e.style.width = e.style.height = d + 'px'; e.style.background = prefs.tool === 'eraser' ? 'none' : prefs.color[prefs.tool]; e.hidden = false; clearTimeout(showSize.t); showSize.t = setTimeout(() => e.hidden = true, 900);
+}
+function dot() { const s = $('size'), i = $('opts').querySelector('em i'); if (!s) return; const d = clamp(fromSlide(s) * (prefs.tool in TOOLS ? Math.max(view.z, .5) : .4), 2, 34); i.style.width = i.style.height = d + 'px'; }
 $('opts').addEventListener('pointerdown', e => { if ((editing || noteEdit) && e.target.closest('button')) e.preventDefault(); }); // no cerrar el teclado
 $('opts').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
@@ -708,7 +713,7 @@ function pour(x, y) {
 }
 $('opts').addEventListener('input', e => {
   if (e.target.id === 'anyColor') setColor(e.target.value, true);
-  if (e.target.id === 'size') { const v = +e.target.value; prefs.size[isDraw(prefs.tool) ? prefs.tool : 'text'] = v; savePrefs(); dot(); if (!isDraw(prefs.tool)) styleText({ size: v }); }
+  if (e.target.id === 'size') { const v = fromSlide(e.target); prefs.size[isDraw(prefs.tool) ? prefs.tool : 'text'] = v; savePrefs(); dot(); e.target.nextElementSibling.value = v; if (isDraw(prefs.tool)) showSize(v); if (!isDraw(prefs.tool)) styleText({ size: v }); }
 });
 $('opts').addEventListener('change', e => { if (e.target.id === 'anyColor') drawOpts(); });
 function delSel() { if (sels.length) change(items => { const gone = sels; sels = []; return items.filter(i => !gone.includes(i.id)); }); }
@@ -947,9 +952,18 @@ async function handOver(file) { // en iPad, la hoja de compartir permite guardar
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 $('pdf').onclick = async () => {
-  closeEdit(); const btn = $('pdf'), lab = btn.querySelector('span'); btn.disabled = true;
-  try { await handOver(await pdfOf(board, pages, (i, n) => lab.textContent = `${i}/${n}`)); toast('PDF listo'); }
-  catch (e) { toast(e && e.code === 'declined' ? 'Descarga cancelada' : 'No se ha podido crear el PDF. Inténtalo otra vez.'); }
+  closeEdit(); const btn = $('pdf'), lab = btn.querySelector('span'), b = board, list = pages, f = files.get(b.id);
+  if (canPick && !f) return pickFile('pdf'); if (canPick && f.kind === 'pdf' && f.handle) return saveFile(f); // el mismo archivo que el disquete
+  btn.disabled = true;
+  try {
+    const key = 'pdf:' + b.id, step = (i, n) => lab.textContent = `${i}/${n}`; let h = canPick && ((await Store.get('pages', key)) || {}).handle; // el disquete guarda el editable: este PDF tiene su propio archivo
+    if (h && !await allowed(h)) throw { code: 'declined' };
+    if (canPick && !h) try { h = await showSaveFilePicker({ id: 'pizarra', suggestedName: fileName(b) + '.pdf', types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }); } catch (e) { if (e.name === 'AbortError') throw { code: 'declined' }; }
+    if (!h) { await handOver(await pdfOf(b, list, step)); return toast('PDF listo'); }
+    try { await writeTo(h, await pdfOf(b, list, step)); } catch (e) { await Store.del('pages', key); throw e; }
+    await Store.put('pages', { id: key, handle: h }).catch(() => {}); toast(`Guardado en «${h.name}»`, 'Cambiar el sitio', async () => { await Store.del('pages', key); if (board && board.id === b.id) $('pdf').click(); });
+  }
+  catch (e) { toast(e && e.code === 'declined' ? 'No se ha guardado' : 'No se ha podido crear el PDF. Inténtalo otra vez.'); }
   finally { btn.disabled = false; lab.textContent = 'PDF'; }
 };
 
@@ -971,9 +985,9 @@ async function readCopy(f, to) { // con identificadores nuevos, para que abrirla
 
 /* ---------- Guardar siempre en el mismo archivo ---------- */
 // Cada pizarra recuerda su archivo {id, kind: 'pdf' | 'edit' (PDF que lleva la pizarra dentro) | 'copy' (.pizarra, de antes), handle, name, auto, dirty}. Donde el navegador no deja escribir en un archivo (iPad, Firefox) handle es null y se entrega con el mismo nombre.
-const files = new Map(), canPick = 'showSaveFilePicker' in window, KIND = { pdf: ['PDF', 'application/pdf', '.pdf'], edit: ['PDF editable', 'application/pdf', EDIT + '.pdf'], copy: ['Pizarra para seguir editando', 'application/json', '.pizarra'] };
+const files = new Map(), canPick = 'showSaveFilePicker' in window, canOpen = 'showOpenFilePicker' in window && canPick, KIND = { pdf: ['PDF', 'application/pdf', '.pdf'], edit: ['PDF editable', 'application/pdf', EDIT + '.pdf'], copy: ['Pizarra para seguir editando', 'application/json', '.pizarra'] };
 const fileKey = id => 'file:' + id, openOf = id => board && board.id === id ? { board, pages } : guest && guest.board.id === id ? guest : shelf.get(id) || null;
-const putFile = (id, f) => { files.set(id, f); drawSave(); return Store.put('pages', f).catch(() => {}); }; // si no se puede recordar, vale hasta cerrar
+const putFile = (id, f) => { files.set(id, f); drawSave(); return Store.put('pages', f).then(() => { putFile.lost = false; }, () => { putFile.lost = !!f.handle; }); }; // si no se puede recordar, vale hasta cerrar
 async function loadFile(id) { const f = await Store.get('pages', fileKey(id)); if (f) files.set(id, f); else files.delete(id); drawSave(); if (f && f.auto && f.dirty) later(id); }
 function drawSave() {
   const f = board && files.get(board.id), b = $('save'); b.classList.toggle('dot', !!(f && f.dirty)); b.title = f ? `Guardar en «${f.name}»` : 'Guardar en un archivo'; b.setAttribute('aria-label', b.title + (f && f.dirty ? ' (hay cambios sin guardar)' : ''));
@@ -985,24 +999,30 @@ async function autoSave(b, list) {
   try { if (await f.handle.queryPermission({ mode: 'readwrite' }) !== 'granted') throw 0; await writeFile(b, list, f); }
   catch { if (!autoSave.told) { autoSave.told = true; toast(`Toca el disquete para seguir guardando en «${f.name}»`); } }
 }
+async function writeTo(handle, file, again = true) { // reemplaza lo que hubiera
+  let w; try { w = await handle.createWritable(); await w.write(file); await w.close(); }
+  catch (e) { if (w) await w.abort().catch(() => {}); if (!again || e.name === 'NotFoundError' || e.name === 'NotAllowedError') throw e; await new Promise(k => setTimeout(k, 600)); return writeTo(handle, file, false); } // los sitios en la nube fallan a veces a la primera
+}
+const allowed = async h => await h.queryPermission({ mode: 'readwrite' }) === 'granted' || await h.requestPermission({ mode: 'readwrite' }) === 'granted';
 async function writeFile(b, list, f, step) {
   if (writeFile.busy) throw { code: 'busy' }; writeFile.busy = true;
   try {
     const file = f.kind === 'copy' ? await copyOf(b, list) : await pdfOf(b, list, step, f.kind === 'edit');
-    if (f.handle) { const w = await f.handle.createWritable(); try { await w.write(file); await w.close(); } catch (e) { await w.abort().catch(() => {}); throw e; } } else await handOver(file); // reemplaza lo que hubiera
+    if (f.handle) await writeTo(f.handle, file); else await handOver(file);
     const o = openOf(b.id), g = files.get(b.id); await putFile(b.id, { ...(g && g.handle === f.handle && g.kind === f.kind ? g : f), dirty: !!o && o.pages !== list });
   } finally { writeFile.busy = false; }
 }
 async function saveFile(f, first) {
   const b = board, list = pages, btn = $('save'); btn.disabled = true; clearTimeout(timers.get(b.id));
   try {
-    if (f.handle && !first && await f.handle.queryPermission({ mode: 'readwrite' }) !== 'granted' && await f.handle.requestPermission({ mode: 'readwrite' }) !== 'granted') return toast('Sin permiso no se puede guardar en ese archivo');
+    if (f.handle && !first && !await allowed(f.handle)) return toast('Sin permiso no se puede guardar en ese archivo');
     toast('Guardando…'); clearTimeout(toast.t); await writeFile(b, list, f, (i, n) => { if (n > 2) { toast(`Guardando hoja ${i} de ${n}…`); clearTimeout(toast.t); } });
     if (!f.handle) toast(ios ? 'Listo. Para reemplazarlo, elige Guardar en Archivos y el mismo sitio' : `Descargado como «${f.name}»`, 'Opciones', () => fileMenu(b.id));
+    else if (putFile.lost) toast(`Guardado en «${f.name}», pero este navegador no recordará el sitio cuando cierres la app`);
     else toast(`Guardado en «${f.name}»`, first ? 'Que se guarde solo' : 'Opciones', () => first ? setAuto(b.id, true) : fileMenu(b.id));
   } catch (e) {
     if (e && e.code === 'declined') toast('No se ha guardado'); else if (e && e.name === 'NotFoundError') toast(`Ya no encuentro «${f.name}»`, 'Elegir sitio', chooseFile);
-    else toast(e && e.code === 'busy' ? 'Ya se está guardando' : `No se ha podido guardar en «${f.name}»`, 'Elegir sitio', chooseFile);
+    else toast(e && e.code === 'busy' ? 'Ya se está guardando' : `No se ha podido guardar en «${f.name}»${e && e.name ? ` (${e.name})` : ''}`, 'Elegir archivo', f.handle && canOpen ? replaceFile : chooseFile);
   } finally { btn.disabled = false; drawSave(); }
 }
 function setAuto(id, auto) { const f = files.get(id); if (!f) return; putFile(id, { ...f, auto }); if (auto && f.dirty) later(id, 500); toast(auto ? `Se guardará solo en «${f.name}» mientras trabajas` : 'Solo se guardará cuando toques el disquete'); }
@@ -1011,7 +1031,14 @@ async function pickFile(kind) {
   if (canPick) try { handle = await showSaveFilePicker({ id: 'pizarra', suggestedName: name, types: [{ description: desc, accept: { [type]: [ext.slice(ext.lastIndexOf('.'))] } }] }); name = handle.name; } catch (e) { return e.name === 'AbortError' ? undefined : toast('Este navegador no deja elegir el sitio'); }
   if (!board || board.id !== b.id) return; const old = files.get(b.id); await saveFile({ id: fileKey(b.id), kind, handle, name, auto: !!(old && old.auto && handle), dirty: true }, !(old && old.auto));
 }
-function chooseFile() { if (!board) return; menu('¿Qué quieres guardar?', [['PDF normal', () => pickFile('pdf')], ['PDF para seguir editando', () => pickFile('edit')]]); if (canPick) $('menu').querySelector('h2').after(mk('p', 'hint', 'Elige el sitio una vez. Después, el disquete reemplaza siempre ese mismo archivo. El PDF para seguir editando lleva dentro la pizarra entera, también los pósits y las capas ocultas.')); }
+// En Android, elegir en «guardar» un archivo que ya existe crea otro con (1). Para reemplazarlo hay que abrirlo.
+async function replaceFile() {
+  const b = board; let handle, f; if (!b) return;
+  try { [handle] = await showOpenFilePicker({ id: 'pizarra', types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }); f = await handle.getFile(); } catch (e) { return e.name === 'AbortError' ? undefined : toast('No se ha podido abrir ese archivo'); }
+  if (!board || board.id !== b.id) return; const old = files.get(b.id), kind = await dataInPdf(f).catch(() => null) || old && old.kind === 'edit' ? 'edit' : 'pdf', name = handle.name || f.name;
+  menu(`¿Reemplazar «${name}»?`, [['Reemplazar y guardar siempre ahí', () => { if (board && board.id === b.id) saveFile({ id: fileKey(b.id), kind, handle, name, auto: !!(old && old.auto), dirty: true }); }, 'go']]); $('menu').querySelector('h2').after(mk('p', 'hint', `Lo que haya ahora en ese archivo se cambia por la pizarra «${b.name || 'Sin nombre'}».`));
+}
+function chooseFile() { if (!board) return; menu('¿Qué quieres guardar?', [['PDF normal', () => pickFile('pdf')], ['PDF para seguir editando', () => pickFile('edit')], canOpen && ['Reemplazar un PDF que ya tengo', replaceFile]]); $('menu').querySelector('h2').after(mk('p', 'hint', canPick ? 'Elige el sitio una vez. Después, el disquete reemplaza siempre ese mismo archivo. El PDF para seguir editando lleva dentro la pizarra entera, también los pósits y las capas ocultas.' : 'Este navegador no deja que la app reemplace un archivo por su cuenta: te preguntará el sitio cada vez.')); }
 function fileMenu(id) {
   const f = files.get(id); if (!f || !board || board.id !== id) return;
   menu(f.name, [f.handle && [f.auto ? 'Dejar de guardar solo' : 'Que se guarde solo', () => setAuto(id, !f.auto)], ['Cambiar el sitio o el formato', chooseFile], ['Olvidar este archivo', () => { files.delete(id); Store.del('pages', fileKey(id)); drawSave(); toast('El archivo sigue donde estaba, pero ya no se actualizará'); }]]);
@@ -1144,7 +1171,7 @@ function delBoard(b) {
   const d = $('ask'); d.querySelector('p').textContent = `¿Borrar «${b.name || 'Sin nombre'}»? No se puede recuperar.`; d.returnValue = ''; d.showModal();
   d.querySelector('div').onclick = async e => {
     const v = e.target.value; if (!v) return; d.close(); if (v !== 'yes') return;
-    await Store.del('boards', b.id); await Store.del('pages', fileKey(b.id)); files.delete(b.id); for (const i of b.pageIds) await Store.del('pages', i);
+    await Store.del('boards', b.id); await Store.del('pages', fileKey(b.id)); await Store.del('pages', 'pdf:' + b.id); files.delete(b.id); for (const i of b.pageIds) await Store.del('pages', i);
     for (const a of await Store.all('assets')) if (a.board === b.id) await Store.del('assets', a.id);
     home();
   };

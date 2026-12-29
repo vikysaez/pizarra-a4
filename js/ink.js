@@ -18,12 +18,12 @@ const Ink = (() => {
     serif: { name: 'Libro', css: 'Lora, Georgia, serif' }
   };
   const TOOLS = {
-    pen: { name: 'Boli', min: 1, max: 10, size: 2.5 },
-    brush: { name: 'Pincel', min: 4, max: 60, size: 16 },
-    marker: { name: 'Rotulador', min: 4, max: 40, size: 10 },
-    pencil: { name: 'Lápiz', min: 1, max: 16, size: 4 },
-    hl: { name: 'Subrayador', min: 10, max: 60, size: 26 },
-    eraser: { name: 'Goma', min: 8, max: 120, size: 36 }
+    pen: { name: 'Boli', min: 1, max: 40, size: 2.5 },
+    brush: { name: 'Pincel', min: 4, max: 250, size: 16 },
+    marker: { name: 'Rotulador', min: 4, max: 200, size: 10 },
+    pencil: { name: 'Lápiz', min: 1, max: 80, size: 4 },
+    hl: { name: 'Subrayador', min: 10, max: 200, size: 26 },
+    eraser: { name: 'Goma', min: 8, max: 300, size: 36 }
   };
 
   // Grano del lápiz: una trama fija por color, para que repintar dé siempre el mismo trazo.

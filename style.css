@@ -292,3 +292,4 @@ dialog::backdrop{background:#0008}#ask p{margin:0 0 18px}#ask div{display:flex;g
 #tabs{scroll-padding:0 48px 0 0}
 /* El estuche no se mueve al cambiar de mitad */
 #panes{position:relative}#dockBtn,#miniBar{z-index:2}#oBar{max-width:calc(100% - 116px)}
+#bigDot{position:absolute;left:50%;top:50%;translate:-50% -50%;border-radius:50%;box-shadow:0 0 0 2px #fff,0 0 0 3px #17211d;pointer-events:none;z-index:2}#bigDot[hidden]{display:none}.size output{min-width:2.2em;font-size:15px;font-variant-numeric:tabular-nums;text-align:right}
