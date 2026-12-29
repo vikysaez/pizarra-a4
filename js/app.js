@@ -180,7 +180,7 @@ let guest = null, parked = false; const otherPage = () => guest ? guest.pages[gu
 function swapSide() { $('panes').classList.toggle('flip'); const v = { ...view }; Object.assign(view, ov); Object.assign(ov, v); }
 function swapBoard(quiet) {
   if (document.activeElement === $('name')) $('name').blur(); closeEdit(); flush(); const g = guest; guest = { board, pages, cur, undo, redo, saved, shown, last }; ({ board, pages, cur, undo, redo, saved, shown, last } = g);
-  sels = []; cutSel = null; note = null; $('toast').hidden = true; $('name').value = board.name; drawSave(); swapSide(); matchInk(); if (!quiet) { refresh(); applyView(); }
+  sels = []; cutSel = null; note = null; $('toast').hidden = true; $('name').value = board.name; tint(board.folder); drawSave(); swapSide(); matchInk(); if (!quiet) { refresh(); applyView(); }
 }
 const toOther = () => guest ? swapBoard() : goTo(numOf(other));
 function track() { // al cambiar de hoja: recuerda la anterior; dice si se ha pasado a la del otro lado
@@ -413,7 +413,7 @@ function rim(e) {
 }
 function lens(e, x, y, d) {
   const c = $('lens'), D = 132, k = clamp(100 / d, view.z * 1.2, view.z * 2.5), q = D / k, r = Math.min(2, devicePixelRatio), [px, py] = local(e), g = c.getContext('2d'); if (c.width !== D * r) c.width = c.height = D * r;
-  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#2b6450'; g.fillRect(0, 0, c.width, c.height); g.setTransform(r * k, 0, 0, r * k, r * (D / 2 - x * k), r * (D / 2 - y * k));
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = getComputedStyle(stage).backgroundColor; g.fillRect(0, 0, c.width, c.height); g.setTransform(r * k, 0, 0, r * k, r * (D / 2 - x * k), r * (D / 2 - y * k));
   const { w, h } = Ink.sizeOf(page()), x0 = clamp(x - q / 2, 0, w), y0 = clamp(y - q / 2, 0, h), W = clamp(x + q / 2, 0, w) - x0, H = clamp(y + q / 2, 0, h) - y0;
   if (W > 0 && H > 0) for (const n in ctx) { const s = ctx[n].canvas; if (s.hidden) continue; g.globalAlpha = s.style.opacity || 1; g.globalCompositeOperation = s.style.mixBlendMode === 'multiply' ? 'multiply' : 'source-over'; g.drawImage(s, x0 * RES, y0 * RES, W * RES, H * RES, x0, y0, W, H); }
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; for (const [o, col] of [[2.2, '#fff'], [.8, '#111']]) { g.beginPath(); g.arc(x, y, d / 2 + o / k, 0, 7); g.lineWidth = 1.6 / k; g.strokeStyle = col; g.stroke(); }
@@ -984,7 +984,7 @@ async function loadBoard(id) {
 async function openBoard(id, at = 0) {
   const g = await loadBoard(id); if (!g) return home(); const ps = g.pages;
   saved = new Map(ps.map(p => [p.id, p])); board = g.board; shown = last = other = guest = null; $('panes').className = ''; pages = ps; cur = clamp(at, 0, ps.length - 1); undo = []; redo = []; sels = [];
-  $('home').hidden = true; $('editor').hidden = false; $('name').value = board.name; drawRuler(); matchInk(); refresh(true); loadFile(board.id);
+  $('home').hidden = true; $('editor').hidden = false; tint(board.folder); $('name').value = board.name; drawRuler(); matchInk(); refresh(true); loadFile(board.id);
 }
 // Carpetas del inicio: un registro aparte con la lista en el orden elegido {id, name, up: carpeta que la contiene, pin}; cada pizarra guarda en folder la suya.
 let dirs = [], here = '';
@@ -995,7 +995,7 @@ const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 async function home() {
   closeEdit(); closePanels(true); const left = board ? [{ board, pages }, guest].filter(Boolean) : []; if (board) { await flush(); board = guest = null; }
   bitmaps.clear(); for (const o of left) autoSave(o.board, o.pages); $('editor').hidden = true; $('home').hidden = false;
-  const run = home.run = {}, list = (await Store.all('boards')).sort((a, b) => b.updated - a.updated), els = []; dirs = ((await Store.get('pages', 'folders')) || { list: [] }).list; if (here && !dirOf(here)) here = '';
+  const run = home.run = {}, list = (await Store.all('boards')).sort((a, b) => b.updated - a.updated), els = []; dirs = ((await Store.get('pages', 'folders')) || { list: [] }).list; if (here && !dirOf(here)) here = ''; tint(here);
   await Ink.loadFonts();
   const first = async b => { const p = await Store.get('pages', b.pageIds[0]); if (p) await loadAssets([p]); return p; };
   const more = (label, fn) => { const x = mk('button', 'more'); x.innerHTML = I.dots; x.setAttribute('aria-label', 'Opciones de ' + label); x.onclick = fn; return x; };
@@ -1019,6 +1019,16 @@ async function home() {
   $('dirs').replaceChildren(...els.slice(0, nd)); $('dirs').hidden = !nd; $('boards').replaceChildren(...els.slice(nd)); $('emptyDir').hidden = !here || !!els.length;
   if (!Store.persistent()) $('where').textContent = 'Este navegador no deja guardar: descarga el PDF antes de cerrar.';
 }
+// La app toma el color de la carpeta en la que se está: fondo oscurecido (para que se lea el blanco), botones aclarados y barras apenas teñidas.
+const FC = '#e2b64f', rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)), blend = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k)), lum = c => { const [x, y, z] = c.map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * x + .7152 * y + .0722 * z; };
+function tint(id) {
+  const d = dirOf(id), st = document.documentElement.style, meta = document.querySelector('meta[name=theme-color]'); if (tint.on === (d ? d.color || FC : '')) return; tint.on = d ? d.color || FC : '';
+  if (!d) { for (const k of ['board', 'board2', 'chalk', 'bar']) st.removeProperty('--' + k); meta.content = '#2b6350'; return; }
+  const c = rgb(d.color || FC), K = [0, 0, 0], W = [255, 255, 255], css = q => `rgb(${q})`; let k = 0; while (1.05 / (lum(blend(c, K, k)) + .05) < 6.3) k += .02; // contraste con el texto blanco
+  let l = .25; while ((lum(blend(c, W, l)) + .05) / .063 < 7 && l < .95) l += .03; const dark = Math.min(.94, k + (1 - k) * .4), b = blend(c, K, k);
+  st.setProperty('--board', `light-dark(${css(b)},${css(blend(c, K, dark))})`); st.setProperty('--board2', `light-dark(${css(blend(b, K, .18))},${css(blend(c, K, Math.min(.96, dark + .06)))})`); st.setProperty('--chalk', css(blend(c, W, l))); st.setProperty('--bar', `light-dark(${css(blend(c, W, .9))},${css(blend([29, 36, 34], c, .1))})`);
+  meta.content = '#' + b.map(v => v.toString(16).padStart(2, '0')).join('');
+}
 function enter(id) { here = id; $('home').scrollTop = 0; return home(); }
 // Menú de opciones: [texto, función, clase, sangría, dibujo]
 function menu(title, acts) {
@@ -1028,7 +1038,7 @@ function askName(title, value, ok, fn) {
   const d = $('menu'), f = mk('form'), i = mk('input'), b = mk('button', 'go', ok); i.value = value; i.maxLength = 60; i.setAttribute('aria-label', 'Nombre de la carpeta'); f.append(i, b);
   f.onsubmit = e => { e.preventDefault(); const v = i.value.trim(); if (!v) return i.focus(); d.close(); fn(v); }; d.replaceChildren(mk('h2', '', title), f, Object.assign(mk('button', 'no', 'Cancelar'), { onclick: () => d.close() })); d.showModal(); i.focus(); i.select();
 }
-const newDir = (up, then) => askName('Nueva carpeta', 'Carpeta', 'Crear', async name => { const id = uid(); keep(); await putDirs([...dirs, { id, name, up }]); then ? then(id) : home(); });
+const newDir = (up, then) => askName('Nueva carpeta', 'Carpeta', 'Crear', async name => { const id = uid(); keep(); await putDirs([...dirs, { id, name, up, color: (dirOf(up) || {}).color }]); then ? then(id) : home(); });
 const boardMenu = b => menu(b.name || 'Sin nombre', [['Mover a una carpeta', () => pickDir(b.name || 'Sin nombre', b.folder || '', [], to => moveBoard(b.id, to))], ['Borrar', () => delBoard(b), 'bad']]);
 const DIRC = [['Amarillo', '#e2b64f'], ['Naranja', '#ec8a3c'], ['Rojo', '#dc5650'], ['Rosa', '#e88bb3'], ['Morado', '#9a78d6'], ['Azul', '#4f8fe0'], ['Turquesa', '#3fb3b0'], ['Verde', '#79b84c'], ['Gris', '#a9b0ad']];
 function dirColor(d) { // se ve al momento en la carpeta y en el propio menú
