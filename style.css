@@ -269,3 +269,8 @@ dialog::backdrop{background:#0008}#ask p{margin:0 0 18px}#ask div{display:flex;g
 #oNum{max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #menu .pic{display:flex;align-items:center;gap:14px}#menu .pic canvas{width:auto;height:auto;max-width:48px;max-height:48px;border:1px solid var(--line);border-radius:2px}
 #menu .dirT{opacity:1;font-weight:600;min-height:36px;cursor:default}
+
+/* Guardar en un archivo */
+#save{position:relative}#save.dot::after{content:"";position:absolute;right:7px;top:7px;width:9px;height:9px;border-radius:50%;background:#e0302b;border:2px solid var(--bar);box-sizing:content-box}
+#menu .hint{margin:-4px 0 10px;color:var(--soft);font-size:15px}
+@media(max-width:480px){#top{gap:0}#top button{width:36px}#top #pdf{padding:0 10px;margin-left:2px}#name{padding-inline:4px}}

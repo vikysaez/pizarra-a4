@@ -37,6 +37,7 @@
     <button id="redo" aria-label="Rehacer"></button>
     <button id="layerBtn" aria-label="Capas" aria-expanded="false"></button>
     <button id="sheetBtn" aria-label="Tipo de hoja" aria-expanded="false"></button>
+    <button id="save"></button>
     <button id="pdf"><span>PDF</span></button>
   </header>
   <aside id="pages" aria-label="Hojas">
@@ -98,7 +99,7 @@
   <button id="pickDoc">Abrir PDF o Word</button>
   <button id="pickNo">Cancelar</button>
 </dialog>
-<input id="docFile" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+<input id="docFile" type="file" accept=".pdf,.docx,.pizarra,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
 <div id="toast" role="status" hidden></div>
 <script src="js/ink.js"></script>
 <script src="js/shapes.js"></script>

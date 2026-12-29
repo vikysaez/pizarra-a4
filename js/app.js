@@ -19,6 +19,7 @@ const I = {
   dir: ic('<path d="M3 6h6l2 3h10v10H3z"/>', 22), two: ic('<path d="M3 5h18v14H3zM12 5v14"/>'), swap: ic('<path d="M4 9h15l-4-4M20 15H5l4 4"/>', 20),
   join: ic('<path d="M12 3v11M7.5 9.5L12 14l4.5-4.5M4 14v6h16v-6"/>', 20),
   dots: ic('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>'), pin: ic('<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>', 18),
+  disk: ic('<path d="M5 4h11l4 4v12H4V5a1 1 0 011-1zM8 4v5h7V4M8 20v-6h8v6"/>'),
   hold: ic('<path d="M5 9h14M5 15h14"/>', 20),
   ruler: ic('<path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/>')
 };
@@ -64,7 +65,7 @@ function toast(msg, act, fn) {
 
 /* ---------- Guardar ---------- */
 let saveT, saving = Promise.resolve();
-const queueSave = () => { clearTimeout(saveT); saveT = setTimeout(flush, 400); };
+const queueSave = () => { changed(); clearTimeout(saveT); saveT = setTimeout(flush, 400); };
 function flush() {
   clearTimeout(saveT); if (!board) return saving;
   const b = { ...board, pageIds: pages.map(p => p.id), updated: Date.now() }, ps = pages, keep = new Set(b.pageIds), done = saved; // done: con dos pizarras abiertas, cada una lleva la cuenta de lo suyo
@@ -178,7 +179,7 @@ let guest = null; const otherPage = () => guest ? guest.pages[guest.cur] : pages
 function swapSide() { $('panes').classList.toggle('flip'); const v = { ...view }; Object.assign(view, ov); Object.assign(ov, v); }
 function swapBoard(quiet) {
   if (document.activeElement === $('name')) $('name').blur(); closeEdit(); flush(); const g = guest; guest = { board, pages, cur, undo, redo, saved, shown, last }; ({ board, pages, cur, undo, redo, saved, shown, last } = g);
-  sels = []; cutSel = null; note = null; $('toast').hidden = true; $('name').value = board.name; swapSide(); matchInk(); if (!quiet) { refresh(); applyView(); }
+  sels = []; cutSel = null; note = null; $('toast').hidden = true; $('name').value = board.name; drawSave(); swapSide(); matchInk(); if (!quiet) { refresh(); applyView(); }
 }
 const toOther = () => guest ? swapBoard() : goTo(numOf(other));
 function track() { // al cambiar de hoja: recuerda la anterior; dice si se ha pasado a la del otro lado
@@ -204,7 +205,7 @@ function twoPages() {
   other = hasPage(last) && last !== page().id ? last : near(); setSplit();
 }
 $('splitBtn').onclick = () => {
-  closeEdit(); closePanels(); if (other || guest) { other = guest = null; return setSplit(); }
+  closeEdit(); closePanels(); if (other || guest) { const g = guest; other = guest = null; if (g) autoSave(g.board, g.pages); return setSplit(); }
   menu('Dividir la pantalla', [['Dos hojas de esta pizarra', twoPages], ['Esta y otra pizarra…', pickBoard]]);
 };
 async function pickBoard() { // las pizarras, colocadas en sus carpetas
@@ -217,7 +218,7 @@ async function pickBoard() { // las pizarras, colocadas en sus carpetas
 }
 async function openGuest(id) {
   const me = board && board.id, g = await loadBoard(id); if (!g || !board || board.id !== me || guest) return;
-  other = null; guest = { ...g, cur: 0, undo: [], redo: [], saved: new Map(g.pages.map(p => [p.id, p])), shown: null, last: null }; setSplit();
+  other = null; guest = { ...g, cur: 0, undo: [], redo: [], saved: new Map(g.pages.map(p => [p.id, p])), shown: null, last: null }; setSplit(); loadFile(id);
 }
 $('swapBtn').onclick = () => { if (hasPage(last)) goTo(numOf(last)); };
 $('other').addEventListener('pointerdown', e => { // se puede escribir directamente: el mismo trazo cambia de hoja y sigue
@@ -724,6 +725,11 @@ $('docFile').onchange = async e => {
   const f = e.target.files[0], into = docInto && board && board.id; e.target.value = ''; if (!f || askDoc.busy) return; askDoc.busy = true;
   const say = t => { toast(t); clearTimeout(toast.t); };
   try {
+    if (isCopy(f)) {
+      say('Abriendo la pizarra…'); const id = into || uid(), c = await readCopy(f, id); if (into && (!board || board.id !== into)) throw { code: 'gone' };
+      if (into) { await loadAssets(c.pages); closeEdit(); const n = [...pages]; n.splice(cur + 1, 0, ...c.pages); commit(n, cur + 1); sels = []; matchInk(); refresh(true); } else { keep(); await openBoard(await create(c.name || 'Pizarra', c.pages, id)); }
+      return toast('Pizarra abierta');
+    }
     say('Abriendo el documento…'); const imgs = await Docs.open(f, (i, n) => say(`Abriendo página ${i} de ${n}…`)); say('Guardando…');
     if (into && (!board || board.id !== into)) throw { code: 'gone' };
     const id = into || uid(), ps = [];
@@ -865,28 +871,91 @@ $('sheetMenu').onchange = e => {
   if (e.target.id === 'finger') { prefs.finger = e.target.checked; prefs.penSeen = true; savePrefs(); } };
 
 /* ---------- PDF ---------- */
+const fileName = b => ((b.name || '').trim() || 'Pizarra').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Pizarra';
+async function pdfOf(b, list, step = () => {}) {
+  await loadAssets(list); await Ink.loadFonts(); const out = [];
+  for (const [i, p] of list.entries()) {
+    step(i + 1, list.length); await new Promise(r => setTimeout(r));
+    const c = Ink.compose(p, 2.2, bitmaps), q = await new Promise(r => c.toBlob(r, 'image/jpeg', .92));
+    out.push({ jpeg: new Uint8Array(await q.arrayBuffer()), w: c.width, h: c.height, landscape: p.o === 'l' }); c.width = 0;
+  }
+  return new File([makePdf(out, (b.name || '').trim() || 'Pizarra')], fileName(b) + '.pdf', { type: 'application/pdf' });
+}
+const ios = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+async function handOver(file) { // en iPad, la hoja de compartir permite guardar en Archivos; en los demás, descarga
+  if (ios && navigator.canShare && navigator.canShare({ files: [file] })) try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') throw { code: 'declined' }; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
 $('pdf').onclick = async () => {
-  closeEdit(); const btn = $('pdf'), lab = btn.querySelector('span'), list = pages; btn.disabled = true;
-  try {
-    await Ink.loadFonts(); const out = [];
-    for (const [i, p] of list.entries()) {
-      lab.textContent = `${i + 1}/${list.length}`; await new Promise(r => setTimeout(r));
-      const c = Ink.compose(p, 2.2, bitmaps), b = await new Promise(r => c.toBlob(r, 'image/jpeg', .92));
-      out.push({ jpeg: new Uint8Array(await b.arrayBuffer()), w: c.width, h: c.height, landscape: p.o === 'l' }); c.width = 0;
-    }
-    const name = board.name.trim() || 'Pizarra', filename = name.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.pdf', blob = makePdf(out, name);
-    const file = new File([blob], filename, { type: 'application/pdf' });
-    const ios = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    let shared = false;
-    if (ios && navigator.canShare && navigator.canShare({ files: [file] })) { // en iPad, la hoja de compartir permite guardar en Archivos
-      try { await navigator.share({ files: [file] }); shared = true; } catch (e) { if (e.name === 'AbortError') throw { code: 'declined' }; }
-    }
-    if (!shared) { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
-    toast('PDF listo');
-  } catch (e) {
-    toast(e && e.code === 'declined' ? 'Descarga cancelada' : 'No se ha podido crear el PDF. Inténtalo otra vez.');
-  } finally { btn.disabled = false; lab.textContent = 'PDF'; }
+  closeEdit(); const btn = $('pdf'), lab = btn.querySelector('span'); btn.disabled = true;
+  try { await handOver(await pdfOf(board, pages, (i, n) => lab.textContent = `${i}/${n}`)); toast('PDF listo'); }
+  catch (e) { toast(e && e.code === 'declined' ? 'Descarga cancelada' : 'No se ha podido crear el PDF. Inténtalo otra vez.'); }
+  finally { btn.disabled = false; lab.textContent = 'PDF'; }
 };
+
+/* ---------- Copia editable (.pizarra) ---------- */
+// Un JSON con las hojas y sus fotos, para volver a abrirla y seguir editando en cualquier dispositivo.
+async function copyOf(b, list) {
+  const ids = new Set(list.flatMap(p => p.items.filter(i => i.t === 'i').map(i => i.asset))), parts = [JSON.stringify({ app: 'pizarra-a4', v: 1, name: b.name || '', pages: list }).slice(0, -1), ',"assets":[']; let n = 0;
+  for (const id of ids) { const a = await Store.get('assets', id); if (!a) continue; const u = await new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = no; f.readAsDataURL(new Blob([a.data], { type: a.type })); }); parts.push((n++ ? ',' : '') + JSON.stringify({ id, type: a.type, data: u.slice(u.indexOf(',') + 1) })); }
+  parts.push(']}'); return new File(parts, fileName(b) + '.pizarra', { type: 'application/json' });
+}
+const isCopy = f => /\.pizarra$/i.test(f.name) || f.type === 'application/json';
+async function readCopy(f, to) { // con identificadores nuevos, para que abrirla dos veces no pise nada
+  let d; try { d = JSON.parse(await f.text()); } catch { throw { code: 'bad' }; } if (!d || d.app !== 'pizarra-a4' || !Array.isArray(d.pages) || !d.pages.length) throw { code: 'bad' };
+  const clean = (v, k) => typeof v === 'string' ? k === 'text' || k === 'name' || !/[<>"'&]/.test(v) ? v : '' : Array.isArray(v) ? v.map(x => clean(x)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([q, x]) => [q, clean(x, q)])) : v; // el archivo puede venir de otra persona
+  const ids = new Map(); for (const a of d.assets || []) { const id = uid(), b = atob(a.data), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); ids.set(a.id, id); await Store.put('assets', { id, board: to, type: /^image\/[\w.+-]+$/.test(a.type) ? a.type : 'image/png', data: u.buffer }); }
+  return { name: String(d.name || '').slice(0, 80), pages: clean(d.pages).map(p => withLayers({ ...newPage(p.o === 'l' ? 'l' : 'p'), ...p, id: uid(), paper: PAPERS[p.paper] ? p.paper : 'white', items: (p.items || []).map(i => i.t === 'i' ? { ...i, asset: ids.get(i.asset) || '' } : i) })) };
+}
+
+/* ---------- Guardar siempre en el mismo archivo ---------- */
+// Cada pizarra recuerda su archivo {id, kind: 'pdf' | 'copy', handle, name, auto, dirty}. Donde el navegador no deja escribir en un archivo (iPad, Firefox) handle es null y se entrega con el mismo nombre.
+const files = new Map(), canPick = 'showSaveFilePicker' in window, KIND = { pdf: ['PDF', 'application/pdf', '.pdf'], copy: ['Pizarra para seguir editando', 'application/json', '.pizarra'] };
+const fileKey = id => 'file:' + id, openOf = id => board && board.id === id ? { board, pages } : guest && guest.board.id === id ? guest : null;
+const putFile = (id, f) => { files.set(id, f); drawSave(); return Store.put('pages', f).catch(() => {}); }; // si no se puede recordar, vale hasta cerrar
+async function loadFile(id) { const f = await Store.get('pages', fileKey(id)); if (f) files.set(id, f); else files.delete(id); drawSave(); if (f && f.auto && f.dirty) later(id); }
+function drawSave() {
+  const f = board && files.get(board.id), b = $('save'); b.classList.toggle('dot', !!(f && f.dirty)); b.title = f ? `Guardar en «${f.name}»` : 'Guardar en un archivo'; b.setAttribute('aria-label', b.title + (f && f.dirty ? ' (hay cambios sin guardar)' : ''));
+}
+function changed() { const id = board && board.id, f = files.get(id); if (!f) return; if (!f.dirty) putFile(id, { ...f, dirty: true }); if (f.auto) later(id); }
+const timers = new Map(); function later(id, ms = 15000) { clearTimeout(timers.get(id)); timers.set(id, setTimeout(() => { const o = openOf(id); if (o) autoSave(o.board, o.pages); }, ms)); } // un rato después del último cambio
+async function autoSave(b, list) {
+  const f = files.get(b.id); clearTimeout(timers.get(b.id)); if (!f || !f.auto || !f.dirty || !f.handle) return; if (writeFile.busy || act) return later(b.id, 3000);
+  try { if (await f.handle.queryPermission({ mode: 'readwrite' }) !== 'granted') throw 0; await writeFile(b, list, f); }
+  catch { if (!autoSave.told) { autoSave.told = true; toast(`Toca el disquete para seguir guardando en «${f.name}»`); } }
+}
+async function writeFile(b, list, f, step) {
+  if (writeFile.busy) throw { code: 'busy' }; writeFile.busy = true;
+  try {
+    const file = f.kind === 'pdf' ? await pdfOf(b, list, step) : await copyOf(b, list);
+    if (f.handle) { const w = await f.handle.createWritable(); try { await w.write(file); await w.close(); } catch (e) { await w.abort().catch(() => {}); throw e; } } else await handOver(file); // reemplaza lo que hubiera
+    const o = openOf(b.id), g = files.get(b.id); await putFile(b.id, { ...(g && g.handle === f.handle && g.kind === f.kind ? g : f), dirty: !!o && o.pages !== list });
+  } finally { writeFile.busy = false; }
+}
+async function saveFile(f, first) {
+  const b = board, list = pages, btn = $('save'); btn.disabled = true; clearTimeout(timers.get(b.id));
+  try {
+    if (f.handle && !first && await f.handle.queryPermission({ mode: 'readwrite' }) !== 'granted' && await f.handle.requestPermission({ mode: 'readwrite' }) !== 'granted') return toast('Sin permiso no se puede guardar en ese archivo');
+    toast('Guardando…'); clearTimeout(toast.t); await writeFile(b, list, f, (i, n) => { if (n > 2) { toast(`Guardando hoja ${i} de ${n}…`); clearTimeout(toast.t); } });
+    if (!f.handle) toast(ios ? 'Listo. Para reemplazarlo, elige Guardar en Archivos y el mismo sitio' : `Descargado como «${f.name}»`, 'Opciones', () => fileMenu(b.id));
+    else toast(`Guardado en «${f.name}»`, first ? 'Que se guarde solo' : 'Opciones', () => first ? setAuto(b.id, true) : fileMenu(b.id));
+  } catch (e) {
+    if (e && e.code === 'declined') toast('No se ha guardado'); else if (e && e.name === 'NotFoundError') toast(`Ya no encuentro «${f.name}»`, 'Elegir sitio', chooseFile);
+    else toast(e && e.code === 'busy' ? 'Ya se está guardando' : `No se ha podido guardar en «${f.name}»`, 'Elegir sitio', chooseFile);
+  } finally { btn.disabled = false; drawSave(); }
+}
+function setAuto(id, auto) { const f = files.get(id); if (!f) return; putFile(id, { ...f, auto }); if (auto && f.dirty) later(id, 500); toast(auto ? `Se guardará solo en «${f.name}» mientras trabajas` : 'Solo se guardará cuando toques el disquete'); }
+async function pickFile(kind) {
+  const b = board, [desc, type, ext] = KIND[kind]; let handle = null, name = fileName(b) + ext;
+  if (canPick) try { handle = await showSaveFilePicker({ id: 'pizarra', suggestedName: name, types: [{ description: desc, accept: { [type]: [ext] } }] }); name = handle.name; } catch (e) { return e.name === 'AbortError' ? undefined : toast('Este navegador no deja elegir el sitio'); }
+  if (!board || board.id !== b.id) return; const old = files.get(b.id); await saveFile({ id: fileKey(b.id), kind, handle, name, auto: !!(old && old.auto && handle), dirty: true }, !(old && old.auto));
+}
+function chooseFile() { if (!board) return; menu('¿Qué quieres guardar?', [['El PDF', () => pickFile('pdf')], ['Una copia para seguir editando', () => pickFile('copy')]]); if (canPick) $('menu').querySelector('h2').after(mk('p', 'hint', 'Elige el sitio una vez. Después, el disquete reemplaza siempre ese mismo archivo.')); }
+function fileMenu(id) {
+  const f = files.get(id); if (!f || !board || board.id !== id) return;
+  menu(f.name, [f.handle && [f.auto ? 'Dejar de guardar solo' : 'Que se guarde solo', () => setAuto(id, !f.auto)], ['Cambiar el sitio o el formato', chooseFile], ['Olvidar este archivo', () => { files.delete(id); Store.del('pages', fileKey(id)); drawSave(); toast('El archivo sigue donde estaba, pero ya no se actualizará'); }]]);
+}
+$('save').onclick = () => { closeEdit(); closePanels(); const f = files.get(board.id); f ? saveFile(f) : chooseFile(); };
 
 /* ---------- Teclado ---------- */
 addEventListener('keydown', e => {
@@ -907,7 +976,7 @@ async function loadBoard(id) {
 async function openBoard(id, at = 0) {
   const g = await loadBoard(id); if (!g) return home(); const ps = g.pages;
   saved = new Map(ps.map(p => [p.id, p])); board = g.board; shown = last = other = guest = null; $('panes').className = ''; pages = ps; cur = clamp(at, 0, ps.length - 1); undo = []; redo = []; sels = [];
-  $('home').hidden = true; $('editor').hidden = false; $('name').value = board.name; drawRuler(); matchInk(); refresh(true);
+  $('home').hidden = true; $('editor').hidden = false; $('name').value = board.name; drawRuler(); matchInk(); refresh(true); loadFile(board.id);
 }
 // Carpetas del inicio: un registro aparte con la lista en el orden elegido {id, name, up: carpeta que la contiene, pin}; cada pizarra guarda en folder la suya.
 let dirs = [], here = '';
@@ -916,8 +985,8 @@ const inDir = (b, id) => (dirOf(b.folder) ? b.folder : '') === id, kidsOf = id =
 const below = id => [id, ...dirs.filter(d => d.up === id).flatMap(d => below(d.id))], nameOf = id => id ? dirOf(id).name : 'Mis pizarras', many = (n, w) => n === 1 ? '1 ' + w : `${n} ${w}s`;
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 async function home() {
-  closeEdit(); closePanels(true); if (board) { await flush(); board = guest = null; }
-  bitmaps.clear(); $('editor').hidden = true; $('home').hidden = false;
+  closeEdit(); closePanels(true); const left = board ? [{ board, pages }, guest].filter(Boolean) : []; if (board) { await flush(); board = guest = null; }
+  bitmaps.clear(); for (const o of left) autoSave(o.board, o.pages); $('editor').hidden = true; $('home').hidden = false;
   const run = home.run = {}, list = (await Store.all('boards')).sort((a, b) => b.updated - a.updated), els = []; dirs = ((await Store.get('pages', 'folders')) || { list: [] }).list; if (here && !dirOf(here)) here = '';
   await Ink.loadFonts();
   const first = async b => { const p = await Store.get('pages', b.pageIds[0]); if (p) await loadAssets([p]); return p; };
@@ -1004,7 +1073,7 @@ function delBoard(b) {
   const d = $('ask'); d.querySelector('p').textContent = `¿Borrar «${b.name || 'Sin nombre'}»? No se puede recuperar.`; d.returnValue = ''; d.showModal();
   d.querySelector('div').onclick = async e => {
     const v = e.target.value; if (!v) return; d.close(); if (v !== 'yes') return;
-    await Store.del('boards', b.id); for (const i of b.pageIds) await Store.del('pages', i);
+    await Store.del('boards', b.id); await Store.del('pages', fileKey(b.id)); files.delete(b.id); for (const i of b.pageIds) await Store.del('pages', i);
     for (const a of await Store.all('assets')) if (a.board === b.id) await Store.del('assets', a.id);
     home();
   };
@@ -1030,7 +1099,7 @@ function example() { // primera vez: una muestra de lo que hay
 }
 
 /* ---------- Arranque ---------- */
-for (const [id, i] of [['back', 'back'], ['undo', 'undo'], ['redo', 'redo'], ['layerBtn', 'layers'], ['sheetBtn', 'sheet'], ['splitBtn', 'two'], ['pagesFold', 'back'], ['pagesTab', 'next'], ['prev', 'back'], ['next', 'next'], ['plus', 'plus'], ['fit', 'fit']]) $(id).innerHTML = I[i];
+for (const [id, i] of [['back', 'back'], ['undo', 'undo'], ['redo', 'redo'], ['save', 'disk'], ['layerBtn', 'layers'], ['sheetBtn', 'sheet'], ['splitBtn', 'two'], ['pagesFold', 'back'], ['pagesTab', 'next'], ['prev', 'back'], ['next', 'next'], ['plus', 'plus'], ['fit', 'fit']]) $(id).innerHTML = I[i];
 $('addDir').innerHTML = I.dir + 'Nueva carpeta'; $('addLayer').innerHTML = I.plus + 'Nueva capa';
 $('pdf').insertAdjacentHTML('afterbegin', I.down);
 const start = async () => {
