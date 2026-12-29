@@ -439,17 +439,9 @@ stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel',
 // Borde de la goma: un aro del tamaño exacto de lo que borra. Con el dedo, que lo tapa, se ve además ampliado en una lupa.
 function rim(e) {
   const a = act, on = a ? a.id === e.pointerId && a.k === 'draw' && a.s.tool === 'eraser' : e.type === 'pointermove' && prefs.tool === 'eraser' && e.pointerType !== 'touch' && !e.target.closest('button, .note') && !layer().hidden;
-  $('rim').hidden = !on; $('lens').hidden = !(on && a && e.pointerType === 'touch'); stage.classList.toggle('rub', !!on); if (!on) return;
+  $('rim').hidden = !on; stage.classList.toggle('rub', !!on); if (!on) return;
   const P = a && a.s.pts, [x, y] = P && P.length ? P.slice(-3) : toPage(e), d = a ? a.s.size : prefs.size.eraser;
-  $('rim').style.cssText = `width:${d}px;height:${d}px;transform:translate(${x - d / 2}px,${y - d / 2}px)`; if (!$('lens').hidden) lens(e, x, y, d);
-}
-function lens(e, x, y, d) {
-  const c = $('lens'), D = 132, k = clamp(100 / d, view.z * 1.2, view.z * 2.5), q = D / k, r = Math.min(2, devicePixelRatio), [px, py] = local(e), g = c.getContext('2d'); if (c.width !== D * r) c.width = c.height = D * r;
-  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = getComputedStyle(stage).backgroundColor; g.fillRect(0, 0, c.width, c.height); g.setTransform(r * k, 0, 0, r * k, r * (D / 2 - x * k), r * (D / 2 - y * k));
-  const { w, h } = Ink.sizeOf(page()), x0 = clamp(x - q / 2, 0, w), y0 = clamp(y - q / 2, 0, h), W = clamp(x + q / 2, 0, w) - x0, H = clamp(y + q / 2, 0, h) - y0;
-  if (W > 0 && H > 0) for (const n in ctx) { const s = ctx[n].canvas; if (s.hidden) continue; g.globalAlpha = s.style.opacity || 1; g.globalCompositeOperation = s.style.mixBlendMode === 'multiply' ? 'multiply' : 'source-over'; g.drawImage(s, x0 * RES, y0 * RES, W * RES, H * RES, x0, y0, W, H); }
-  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; for (const [o, col] of [[2.2, '#fff'], [.8, '#111']]) { g.beginPath(); g.arc(x, y, d / 2 + o / k, 0, 7); g.lineWidth = 1.6 / k; g.strokeStyle = col; g.stroke(); }
-  const top = py - D - 46, left = top > 4 ? px - D / 2 : px + (px > D + 60 ? -D - 46 : 46); c.style.transform = `translate(${clamp(left, 4, stage.clientWidth - D - 4)}px,${Math.max(4, top)}px)`;
+  $('rim').style.cssText = `width:${d}px;height:${d}px;transform:translate(${x - d / 2}px,${y - d / 2}px)`;
 }
 for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave']) stage.addEventListener(t, rim);
 function cancelAct() { const a = act; act = null; if (!a) return; clearTimeout(a.hold); drawLoop(null); if (a.its) { endCarry(a); drop(); } if (a.sels0) sels = a.sels0; if (a.before) ({ pages, cur } = a.before); if (a.k === 'draw') paint('ink'); else if (a.k === 'note') drawNotes(); else if (a.before) { paint(); drawFrame(); } }
@@ -635,9 +627,14 @@ function drawOpts() {
   } else h = `<div class="seg"><button data-do="whole" aria-pressed="${!prefs.part}">Cosas enteras</button><button data-do="part" aria-pressed="${!!prefs.part}">Solo lo de dentro</button></div><p>${prefs.part ? 'Rodea un trozo: se corta por donde traces.' : 'Traza por encima de algo o rodéalo.'} Luego arrástralo.</p>`;
   o.innerHTML = h; dot();
 }
-function showSize(v) { // el grosor real, en medio de la hoja, mientras se mueve la barra
-  const e = $('bigDot'), d = v * view.z; e.style.width = e.style.height = d + 'px'; e.style.background = prefs.tool === 'eraser' ? 'none' : prefs.color[prefs.tool]; e.hidden = false; clearTimeout(showSize.t); showSize.t = setTimeout(() => e.hidden = true, 900);
+const WIDE = { brush: .75, pen: 1.04, pencil: 1.08 }; // lo ancho que sale con una presión normal
+function showSize(v) { // el tamaño de verdad, en medio de la hoja, mientras se toca la barra
+  const e = $('bigDot'), draw = isDraw(prefs.tool), d = v * (WIDE[prefs.tool] || 1) * view.z; if (!draw && (editing || sels.length)) return; // ese texto ya cambia él mismo
+  e.className = draw ? prefs.tool : 'aa'; e.textContent = draw ? '' : 'Aa'; e.style.cssText = draw ? `width:${d}px;height:${d}px;background:${prefs.tool === 'eraser' ? '#fff8' : prefs.color[prefs.tool]}` : `font:${v * view.z}px ${FONTS[prefs.font].css};color:${prefs.color.text};background:${PAPERS[page().paper].bg}`;
+  e.hidden = false; clearTimeout(showSize.t); if (!showSize.held) showSize.t = setTimeout(() => e.hidden = true, 900);
 }
+$('opts').addEventListener('pointerdown', e => { if (e.target.id !== 'size') return; showSize.held = true; showSize(fromSlide(e.target)); });
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, () => { if (showSize.held) { showSize.held = false; clearTimeout(showSize.t); showSize.t = setTimeout(() => $('bigDot').hidden = true, 900); } }, true);
 function dot() { const s = $('size'), i = $('opts').querySelector('em i'); if (!s) return; const d = clamp(fromSlide(s) * (prefs.tool in TOOLS ? Math.max(view.z, .5) : .4), 2, 34); i.style.width = i.style.height = d + 'px'; }
 $('opts').addEventListener('pointerdown', e => { if ((editing || noteEdit) && e.target.closest('button')) e.preventDefault(); }); // no cerrar el teclado
 $('opts').onclick = e => {
@@ -713,7 +710,7 @@ function pour(x, y) {
 }
 $('opts').addEventListener('input', e => {
   if (e.target.id === 'anyColor') setColor(e.target.value, true);
-  if (e.target.id === 'size') { const v = fromSlide(e.target); prefs.size[isDraw(prefs.tool) ? prefs.tool : 'text'] = v; savePrefs(); dot(); e.target.nextElementSibling.value = v; if (isDraw(prefs.tool)) showSize(v); if (!isDraw(prefs.tool)) styleText({ size: v }); }
+  if (e.target.id === 'size') { const v = fromSlide(e.target); prefs.size[isDraw(prefs.tool) ? prefs.tool : 'text'] = v; savePrefs(); dot(); e.target.nextElementSibling.value = v; showSize(v); if (!isDraw(prefs.tool)) styleText({ size: v }); }
 });
 $('opts').addEventListener('change', e => { if (e.target.id === 'anyColor') drawOpts(); });
 function delSel() { if (sels.length) change(items => { const gone = sels; sels = []; return items.filter(i => !gone.includes(i.id)); }); }

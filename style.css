@@ -244,8 +244,7 @@ dialog::backdrop{background:#0008}#ask p{margin:0 0 18px}#ask div{display:flex;g
 
 /* Borde de la goma */
 #rim{position:absolute;left:0;top:0;border-radius:50%;pointer-events:none;box-shadow:0 0 0 calc(1.5px*var(--inv)) #111,0 0 0 calc(3px*var(--inv)) #fff}
-#lens{position:absolute;left:0;top:0;width:132px;height:132px;border-radius:50%;pointer-events:none;box-shadow:0 0 0 3px var(--bar),0 6px 20px #0008}
-#rim[hidden],#lens[hidden]{display:none}#stage.rub{cursor:none}
+#rim[hidden]{display:none}#stage.rub{cursor:none}
 
 .actL{align-items:center;gap:4px}.actL .joinL{width:auto;margin-right:auto;display:flex;align-items:center;gap:8px;padding:0 12px 0 10px;font-size:14px;font-weight:500}
 
@@ -293,3 +292,4 @@ dialog::backdrop{background:#0008}#ask p{margin:0 0 18px}#ask div{display:flex;g
 /* El estuche no se mueve al cambiar de mitad */
 #panes{position:relative}#dockBtn,#miniBar{z-index:2}#oBar{max-width:calc(100% - 116px)}
 #bigDot{position:absolute;left:50%;top:50%;translate:-50% -50%;border-radius:50%;box-shadow:0 0 0 2px #fff,0 0 0 3px #17211d;pointer-events:none;z-index:2}#bigDot[hidden]{display:none}.size output{min-width:2.2em;font-size:15px;font-variant-numeric:tabular-nums;text-align:right}
+#bigDot.eraser{box-shadow:0 0 0 2px #17211d,0 0 0 4px #fff}#bigDot.aa{border-radius:14px;box-shadow:0 0 0 2px #17211d;background:#fff;padding:.1em .35em;font-style:normal;line-height:1.3;white-space:nowrap}
