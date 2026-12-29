@@ -165,7 +165,7 @@ function applyView() {
   $('page').style.setProperty('--inv', 1 / view.z);
 }
 function fitTo(v, p, el) {
-  const thin = innerWidth < 600, { w, h } = Ink.sizeOf(p), W = el.clientWidth - (prefs.dockMin && !thin ? 60 : 0), H = el.clientHeight - 62 - (prefs.dockMin && thin ? 54 : 0); // hueco para el paginador y la barra de materiales
+  const thin = innerWidth < 600, { w, h } = Ink.sizeOf(p), E = el.getBoundingClientRect(), A = $('panes').getBoundingClientRect(), bar = prefs.dockMin && (thin ? E.bottom > A.bottom - 9 : E.right > A.right - 9), W = el.clientWidth - (bar && !thin ? 60 : 0), H = el.clientHeight - 62 - (bar && thin ? 54 : 0); // hueco para el paginador y, en la mitad donde cae, la barra de materiales
   if (W < 20 || H < 20) return false;
   v.z = Math.min((W - 20) / w, (H - 24) / h); v.x = (W - w * v.z) / 2; v.y = (H - h * v.z) / 2 + 2; return v.fitted = true;
 }
