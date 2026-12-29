@@ -20,6 +20,7 @@ const I = {
   join: ic('<path d="M12 3v11M7.5 9.5L12 14l4.5-4.5M4 14v6h16v-6"/>', 20),
   dots: ic('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>'), pin: ic('<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>', 18),
   disk: ic('<path d="M5 4h11l4 4v12H4V5a1 1 0 011-1zM8 4v5h7V4M8 20v-6h8v6"/>'),
+  min: ic('<path d="M6 17h12"/>', 20), x: ic('<path d="M6 6l12 12M18 6L6 18"/>', 20),
   hold: ic('<path d="M5 9h14M5 15h14"/>', 20),
   ruler: ic('<path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/>')
 };
@@ -175,7 +176,7 @@ function fit() { if (fitTo(view, page(), stage)) applyView(); }
 let other = null, shown = null, last = null; const ov = { x: 0, y: 0, z: 1, fitted: true }, hasPage = id => id && pages.some(p => p.id === id), numOf = id => pages.findIndex(p => p.id === id);
 const near = () => (pages[cur + 1] || pages[cur - 1] || {}).id || null;
 // guest: otra pizarra entera en la otra mitad, con sus hojas y su deshacer. Al tocarla, se intercambia con la activa.
-let guest = null; const otherPage = () => guest ? guest.pages[guest.cur] : pages[numOf(other)];
+let guest = null, parked = false; const otherPage = () => guest ? guest.pages[guest.cur] : pages[numOf(other)];
 function swapSide() { $('panes').classList.toggle('flip'); const v = { ...view }; Object.assign(view, ov); Object.assign(ov, v); }
 function swapBoard(quiet) {
   if (document.activeElement === $('name')) $('name').blur(); closeEdit(); flush(); const g = guest; guest = { board, pages, cur, undo, redo, saved, shown, last }; ({ board, pages, cur, undo, redo, saved, shown, last } = g);
@@ -186,26 +187,27 @@ function track() { // al cambiar de hoja: recuerda la anterior; dice si se ha pa
   const id = page().id; let flip = false; if (id !== shown) { last = shown; shown = id; }
   if (other === id) { if (hasPage(last)) { other = last; swapSide(); flip = true; } else other = near(); }
   else if (other && !hasPage(other)) { other = near(); ov.fitted = true; }
-  if (!other && !guest) $('panes').className = ''; return flip;
+  if (!other && !guest) { $('panes').className = ''; parked = false; } return flip;
 }
 function drawOther() {
-  const on = !!(other || guest); $('panes').classList.toggle('two', on); $('other').hidden = !on;
-  $('splitBtn').setAttribute('aria-pressed', on); $('splitBtn').title = on ? 'Quitar la pantalla dividida' : 'Dividir la pantalla'; $('splitBtn').setAttribute('aria-label', $('splitBtn').title);
-  const back = !on && last !== page().id && hasPage(last); $('swapBtn').hidden = !back; if (back) { $('swapBtn').innerHTML = I.swap + `<span>${numOf(last) + 1}</span>`; $('swapBtn').title = 'Volver a la hoja ' + (numOf(last) + 1); $('swapBtn').setAttribute('aria-label', $('swapBtn').title); }
+  const open = !!(other || guest), on = open && !parked, sb = $('splitBtn'), wb = $('swapBtn'); $('panes').classList.toggle('two', on); $('other').hidden = !on;
+  sb.setAttribute('aria-pressed', on); sb.title = on ? 'Minimizar la otra' : open ? 'Ver las dos a la vez' : 'Dividir la pantalla'; sb.setAttribute('aria-label', sb.title);
+  const back = open ? parked : last !== page().id && hasPage(last), n = open ? guest ? guest.board.name || 'Sin nombre' : 'Hoja ' + (numOf(other) + 1) : ''; wb.hidden = !back; wb.classList.toggle('wide', open);
+  if (back) { wb.innerHTML = I.swap; wb.append(mk('span', '', open ? n : numOf(last) + 1)); wb.title = open ? `Abrir «${n}» sola` : 'Volver a la hoja ' + (numOf(last) + 1); wb.setAttribute('aria-label', wb.title); }
   if (!on) { drawOther.p = null; $('oPic').width = 1; return; }
   const p = otherPage(); if (!p) return; if (ov.fitted) fitTo(ov, p, $('other')); const { w, h } = Ink.sizeOf(p), el = $('oPage'), k = Math.min(RES, Math.ceil(ov.z * devicePixelRatio * 4) / 4);
-  el.style.cssText = `width:${w}px;height:${h}px;transform:translate(${ov.x}px,${ov.y}px) scale(${ov.z});--inv:${1 / ov.z}`; $('other').dataset.v = guest ? 'guest' : numOf(other); $('oNum').textContent = guest ? guest.board.name || 'Sin nombre' : 'Hoja ' + (numOf(other) + 1);
+  el.style.cssText = `width:${w}px;height:${h}px;transform:translate(${ov.x}px,${ov.y}px) scale(${ov.z});--inv:${1 / ov.z}`; $('other').dataset.v = guest ? 'guest' : numOf(other); $('oNum').textContent = n;
   if (drawOther.p === p && drawOther.k === k) return; drawOther.p = p; drawOther.k = k;
   const c = Ink.compose(p, k, bitmaps), o = $('oPic'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0);
   $('oNotes').replaceChildren(...(p.notes || []).map(n => { const e = noteShell(n); styleNote(e, n); return e; }));
 }
-function setSplit() { view.fitted = ov.fitted = true; $('panes').className = ''; ui(); fit(); drawOther(); drawThumbs(); }
+function setSplit() { parked = false; view.fitted = ov.fitted = true; $('panes').className = ''; ui(); fit(); drawOther(); drawThumbs(); }
 function twoPages() {
   if (pages.length < 2) return toast('Hace falta otra hoja', 'Añadir', () => { if (board && !guest) { addPage(page().o, page().bg, page().g); twoPages(); } });
   other = hasPage(last) && last !== page().id ? last : near(); setSplit();
 }
 $('splitBtn').onclick = () => {
-  closeEdit(); closePanels(); if (other || guest) { const g = guest; other = guest = null; if (g) autoSave(g.board, g.pages); return setSplit(); }
+  closeEdit(); closePanels(); if (other || guest) return park(!parked);
   menu('Dividir la pantalla', [['Dos hojas de esta pizarra', twoPages], ['Esta y otra pizarra…', pickBoard]]);
 };
 async function pickBoard() { // las pizarras, colocadas en sus carpetas
@@ -220,14 +222,17 @@ async function openGuest(id) {
   const me = board && board.id, g = await loadBoard(id); if (!g || !board || board.id !== me || guest) return;
   other = null; guest = { ...g, cur: 0, undo: [], redo: [], saved: new Map(g.pages.map(p => [p.id, p])), shown: null, last: null }; setSplit(); loadFile(id);
 }
-$('swapBtn').onclick = () => { if (hasPage(last)) goTo(numOf(last)); };
-$('other').addEventListener('pointerdown', e => { // se puede escribir directamente: el mismo trazo cambia de hoja y sigue
+function park(v) { closeEdit(); parked = v; view.fitted = ov.fitted = true; ui(); fit(); drawOther(); drawThumbs(); } // minimizar la otra, o volver a ver las dos
+$('oMin').onclick = () => park(true);
+$('oClose').onclick = () => { const g = guest; other = guest = null; if (g) autoSave(g.board, g.pages); setSplit(); };
+$('swapBtn').onclick = () => { if (other || guest) { toOther(); view.fitted = true; fit(); } else if (hasPage(last)) goTo(numOf(last)); }; // con la otra minimizada, se cambian: se abre esa sola y esta queda en el botón
+$('other').addEventListener('pointerdown', e => { if (e.target.closest('button')) return; // se puede escribir directamente: el mismo trazo cambia de hoja y sigue
   e.preventDefault(); if (e.button > 0 || e.pointerType !== 'pen' && (act || touches.size)) return; if (e.pointerType === 'touch' && !prefs.finger) return; // la mano apoyada no cambia de hoja, un toque sí
   if (act) cancelAct(); const t = prefs.tool; toOther(); if (!isDraw(t) && t !== 'lasso') return;
   const c = {}; for (const k of ['pointerId', 'pointerType', 'pressure', 'clientX', 'clientY', 'button', 'buttons', 'isPrimary', 'tiltX', 'tiltY', 'width', 'height']) c[k] = e[k];
   stage.dispatchEvent(new PointerEvent('pointerdown', { ...c, bubbles: true, cancelable: true })); if (act) act.enter = [e.clientX, e.clientY];
 });
-$('other').onclick = e => { if (e.pointerType === 'touch' && !prefs.finger && !act) toOther(); };
+$('other').onclick = e => { if (!e.target.closest('button') && e.pointerType === 'touch' && !prefs.finger && !act) toOther(); };
 function zoomAt(cx, cy, f) { const z = clamp(view.z * f, .15, 5); f = z / view.z; view.x = cx - (cx - view.x) * f; view.y = cy - (cy - view.y) * f; view.z = z; view.fitted = false; applyView(); }
 const stageRo = new ResizeObserver(() => { if (!board || $('editor').hidden) return; view.fitted ? fit() : applyView(); drawOther(); drawThumbs(); }); stageRo.observe(stage); stageRo.observe($('other'));
 const local = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -1099,7 +1104,7 @@ function example() { // primera vez: una muestra de lo que hay
 }
 
 /* ---------- Arranque ---------- */
-for (const [id, i] of [['back', 'back'], ['undo', 'undo'], ['redo', 'redo'], ['save', 'disk'], ['layerBtn', 'layers'], ['sheetBtn', 'sheet'], ['splitBtn', 'two'], ['pagesFold', 'back'], ['pagesTab', 'next'], ['prev', 'back'], ['next', 'next'], ['plus', 'plus'], ['fit', 'fit']]) $(id).innerHTML = I[i];
+for (const [id, i] of [['back', 'back'], ['undo', 'undo'], ['redo', 'redo'], ['save', 'disk'], ['layerBtn', 'layers'], ['sheetBtn', 'sheet'], ['splitBtn', 'two'], ['oMin', 'min'], ['oClose', 'x'], ['pagesFold', 'back'], ['pagesTab', 'next'], ['prev', 'back'], ['next', 'next'], ['plus', 'plus'], ['fit', 'fit']]) $(id).innerHTML = I[i];
 $('addDir').innerHTML = I.dir + 'Nueva carpeta'; $('addLayer').innerHTML = I.plus + 'Nueva capa';
 $('pdf').insertAdjacentHTML('afterbegin', I.down);
 const start = async () => {
