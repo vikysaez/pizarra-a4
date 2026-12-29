@@ -333,6 +333,7 @@ stage.addEventListener('pointerdown', e => {
     act = e.pointerType === 'touch' && !prefs.finger ? { k: 'pan', id, p: local(e), tap: [x, y], p0: local(e) } : { k: 'lasso', id, path: [[x, y]], x, y };
   }
 });
+stage.addEventListener('pointerdown', e => { if (act && act.id === e.pointerId && !act.at0) waitEye(e); });
 // Mientras se mueve o escala, la selección va en su propio lienzo y el resto de la hoja no se repinta
 function lift() {
   split(); drawLoop(null); const p = page(), its = picked(), all = Ink.itemsOf(p, layer()); act.its = its.map(i => Pick.carry(all, i));
@@ -366,6 +367,22 @@ function drawFixed([x, y]) { // regla: paralela al ángulo elegido, pase por don
   const r = prefs.angle * Math.PI / 180, ux = Math.cos(r), uy = -Math.sin(r), [x0, y0] = act.fix, d = (x - x0) * ux + (y - y0) * uy;
   redo1(Shapes.points({ kind: 'line', corners: [[x0, y0], [x0 + ux * d, y0 + uy * d]] }));
 }
+/* Cuentagotas: al mantener pulsado un punto con color, el material que se usa toma ese color. Se puede arrastrar para afinar; se aplica al levantar. */
+function waitEye(e) {
+  const t = prefs.tool, a = act; if (!a || !['draw', 'tap', 'pan'].includes(a.k) || a.s && a.s.tool === 'eraser' || !(isDraw(t) && t !== 'eraser' || t === 'text' || t === 'fill' && !prefs.unfill) || e.pointerType === 'touch' && e.width > 60) return; // la palma apoyada no cuenta
+  a.at0 = local(e); a.eye = setTimeout(() => {
+    if (act !== a) return; const p = page(), S = 2, flat = Ink.compose({ ...p, bg: 'blank' }, S, bitmaps).getContext('2d'), c = colorAt(flat, a.at0, S); if (!c) return; // en papel vacío se sigue dibujando
+    cancelAct(); act = { k: 'eye', id: a.id, flat, S, c }; showEye(a.at0); if (navigator.vibrate) navigator.vibrate(12);
+  }, 480);
+}
+function colorAt(g, [px, py], S) { // el color más cercano al dedo que no sea el del papel, en #rrggbb
+  const W = g.canvas.width, H = g.canvas.height, x = Math.floor((px - view.x) / view.z * S), y = Math.floor((py - view.y) / view.z * S), R = Math.max(2, Math.ceil(7 / view.z * S)), x0 = Math.max(0, x - R), y0 = Math.max(0, y - R), w = Math.min(W, x + R + 1) - x0, h = Math.min(H, y + R + 1) - y0; if (x < 0 || y < 0 || x >= W || y >= H) return null;
+  const D = g.getImageData(x0, y0, w, h).data, P = PAPERS[page().paper].bg.match(/\w\w/g).map(v => parseInt(v, 16)), away = i => Math.max(...P.map((v, k) => Math.abs(v - D[i * 4 + k]))), near = (cx, cy, r) => { const o = []; for (let b = Math.max(0, cy - r); b <= Math.min(h - 1, cy + r); b++) for (let a = Math.max(0, cx - r); a <= Math.min(w - 1, cx + r); a++) { const d = Math.hypot(a - cx, b - cy); if (d <= r + .5) o.push([d, b * w + a]); } return o.sort((m, n) => m[0] - n[0]).map(q => q[1]); };
+  let i = near(x - x0, y - y0, R).find(k => away(k) > 24); if (i === undefined) return null;
+  const by = near(i % w, Math.floor(i / w), 3); if (by.some(k => away(k) <= 24)) i = by.reduce((m, k) => away(k) > away(m) ? k : m, i); // línea fina: su centro, no el borde difuminado
+  return '#' + [0, 1, 2].map(k => D[i * 4 + k].toString(16).padStart(2, '0')).join('');
+}
+function showEye([x, y]) { const e = $('eye'), up = y > 110; e.hidden = false; e.style.cssText = `background:${act.c};transform:translate(${clamp(x - 32, 6, stage.clientWidth - 70)}px,${up ? y - 100 : y + 40}px)`; }
 function waitHold(e) { // quieto un momento al final del trazo: figura perfecta
   if (!prefs.shapes || act.s.tool === 'eraser') return; const p = local(e), a = act;
   if (a.rest && Math.hypot(p[0] - a.rest[0], p[1] - a.rest[1]) < 6) return;
@@ -397,7 +414,8 @@ function addPoint(e) {
 stage.addEventListener('pointermove', e => {
   if (touches.has(e.pointerId)) { touches.set(e.pointerId, local(e)); if (pinch) { doPinch(); return; } }
   if (!act || act.id !== e.pointerId) return;
-  const [x, y] = toPage(e), a = act;
+  const [x, y] = toPage(e), a = act; if (a.k === 'eye') { a.c = colorAt(a.flat, local(e), a.S) || a.c; return showEye(local(e)); }
+  if (a.eye && Math.hypot(local(e)[0] - a.at0[0], local(e)[1] - a.at0[1]) > 6) { clearTimeout(a.eye); a.eye = 0; }
   if (a.k === 'draw' && a.fix) drawFixed([x, y]);
   else if (a.k === 'draw' && a.fig) dragFigure([x, y]);
   else if (a.k === 'draw') { waitHold(e); const c = e.getCoalescedEvents ? e.getCoalescedEvents() : []; (c.length ? c : [e]).forEach(addPoint); }
@@ -411,7 +429,7 @@ function up(e) {
   touches.delete(e.pointerId); if (pinch && touches.size < 2) pinch = null;
   if (!act || act.id !== e.pointerId) return;
   if (e.type === 'pointercancel') return cancelAct();
-  const a = act; act = null; clearTimeout(a.hold);
+  const a = act; act = null; clearTimeout(a.hold); clearTimeout(a.eye); if (a.k === 'eye') { $('eye').hidden = true; return setColor(a.c); }
   if (a.enter && Math.hypot(e.clientX - a.enter[0], e.clientY - a.enter[1]) < 6) { act = a; return cancelAct(); } // tocar la otra hoja solo cambia de hoja, no deja un punto
   if (a.k === 'draw') {
     const s = a.s, n = s.pts.length / 3;
@@ -436,7 +454,7 @@ function up(e) {
   }
 }
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
-// Borde de la goma: un aro del tamaño exacto de lo que borra. Con el dedo, que lo tapa, se ve además ampliado en una lupa.
+// Borde de la goma: un aro del tamaño exacto de lo que borra.
 function rim(e) {
   const a = act, on = a ? a.id === e.pointerId && a.k === 'draw' && a.s.tool === 'eraser' : e.type === 'pointermove' && prefs.tool === 'eraser' && e.pointerType !== 'touch' && !e.target.closest('button, .note') && !layer().hidden;
   $('rim').hidden = !on; stage.classList.toggle('rub', !!on); if (!on) return;
@@ -444,7 +462,7 @@ function rim(e) {
   $('rim').style.cssText = `width:${d}px;height:${d}px;transform:translate(${x - d / 2}px,${y - d / 2}px)`;
 }
 for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave']) stage.addEventListener(t, rim);
-function cancelAct() { const a = act; act = null; if (!a) return; clearTimeout(a.hold); drawLoop(null); if (a.its) { endCarry(a); drop(); } if (a.sels0) sels = a.sels0; if (a.before) ({ pages, cur } = a.before); if (a.k === 'draw') paint('ink'); else if (a.k === 'note') drawNotes(); else if (a.before) { paint(); drawFrame(); } }
+function cancelAct() { const a = act; act = null; if (!a) return; clearTimeout(a.hold); clearTimeout(a.eye); $('eye').hidden = true; drawLoop(null); if (a.its) { endCarry(a); drop(); } if (a.sels0) sels = a.sels0; if (a.before) ({ pages, cur } = a.before); if (a.k === 'draw') paint('ink'); else if (a.k === 'note') drawNotes(); else if (a.before) { paint(); drawFrame(); } }
 const two = () => { const [a, b] = [...touches.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1 }; };
 function startPinch() { pinch = two(); }
 function doPinch() { if (touches.size < 2) return; const n = two(); view.x += n.x - pinch.x; view.y += n.y - pinch.y; zoomAt(n.x, n.y, n.d / pinch.d); pinch = n; }
