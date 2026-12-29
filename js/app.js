@@ -15,6 +15,7 @@ const I = {
   text: ic('<path d="M5 7V4h14v3M12 4v16M9 20h6"/>'), photo: ic('<path d="M3 5h18v14H3zM3 16l5-5 5 5 3-3 5 4"/><circle cx="15.5" cy="9" r="1.5"/>'),
   layers: ic('<path d="M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"/>'), eye: ic('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', 22), noeye: ic('<path d="M4 4l16 16M9.5 5.3A9 9 0 0112 5c6 0 10 7 10 7a17 17 0 01-3 3.6M6 7.5A17 17 0 002 12s4 7 10 7a9 9 0 004-1"/>', 22), lower: ic('<path d="M12 5v14M6 13l6 6 6-6"/>', 20),
   note: ic('<path d="M4 4h16v10l-6 6H4zM20 14h-6v6M8 9h8M8 13h4"/>'),
+  case: ic('<path d="M3 9h18v9a2 2 0 01-2 2H5a2 2 0 01-2-2zM3 9l2-4h14l2 4M10 13h4"/>'), fold: ic('<path d="M5 9l7 7 7-7"/>'),
   hold: ic('<path d="M5 9h14M5 15h14"/>', 20),
   ruler: ic('<path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/>')
 };
@@ -38,7 +39,7 @@ const BLACK = '#17191c', WHITE = '#ffffff';
 const COLORS = [[BLACK, 'Negro'], [WHITE, 'Blanco'], ['#1f56d8', 'Azul'], ['#e0302b', 'Rojo'], ['#1d9a4b', 'Verde'], ['#f08a12', 'Naranja'], ['#8a3fd1', 'Morado']];
 const HL = [['#ffe94a', 'Amarillo'], ['#a5f27c', 'Verde'], ['#8fe3ff', 'Celeste'], ['#ffb0d6', 'Rosa'], ['#ffc37a', 'Naranja'], ['#d3b8ff', 'Lila']];
 const FILLS = [['#ffd84a', 'Amarillo'], ['#ff9db0', 'Rosa'], ['#8fd3f4', 'Celeste'], ['#9bdc8a', 'Verde claro'], ['#ffb066', 'Naranja'], ['#e0302b', 'Rojo'], ['#1f56d8', 'Azul'], [WHITE, 'Blanco']];
-const prefs = Object.assign({ tool: 'pen', finger: true, shapes: true, part: false, unfill: false, ruler: false, angle: 0, g: Ink.GRID, color: { pen: BLACK, brush: '#1f56d8', marker: '#e0302b', pencil: BLACK, hl: HL[0][0], text: BLACK, fill: '#ffd84a' }, size: { text: 28 }, font: 'normal' },
+const prefs = Object.assign({ tool: 'pen', finger: true, shapes: true, part: false, unfill: false, out: null, dockMin: false, pagesMin: false, ruler: false, angle: 0, g: Ink.GRID, color: { pen: BLACK, brush: '#1f56d8', marker: '#e0302b', pencil: BLACK, hl: HL[0][0], text: BLACK, fill: '#ffd84a' }, size: { text: 28 }, font: 'normal' },
   (() => { try { return JSON.parse(localStorage.getItem('pizarra:prefs')) } catch { return null } })());
 prefs.color.note ??= '#ffe66b'; prefs.color.fill ??= '#ffd84a'; if (prefs.tool === 'move') prefs.tool = 'lasso'; // ajustes de versiones anteriores
 for (const t in TOOLS) prefs.size[t] ??= TOOLS[t].size;
@@ -145,6 +146,7 @@ function ui() {
   $('undo').disabled = !undo.length; $('redo').disabled = !redo.length;
   $('prev').disabled = cur === 0; $('next').disabled = cur === pages.length - 1;
   $('count').textContent = `${cur + 1} de ${pages.length}`;
+  $('editor').classList.toggle('mini', prefs.dockMin); $('editor').classList.toggle('busy', !!(editing || noteEdit || note || sels.length)); $('editor').classList.toggle('nopages', prefs.pagesMin);
   drawNotes(); drawFrame(); drawTools(); drawOpts(); if (!$('sheetMenu').hidden) drawMenu();
 }
 
@@ -190,7 +192,7 @@ function change(fn) { const before = snap(); split(); pages = withPage({ ...page
 stage.addEventListener('touchmove', e => { if (e.target.tagName !== 'TEXTAREA') e.preventDefault(); }, { passive: false }); // si no, el Apple Pencil pierde trazos
 stage.addEventListener('contextmenu', e => { if (e.target.tagName !== 'TEXTAREA') e.preventDefault(); });
 stage.addEventListener('pointerdown', e => {
-  if (e.target.tagName === 'TEXTAREA' || e.target.closest('#pager')) return;
+  if (e.target.tagName === 'TEXTAREA' || e.target.closest('#pager, #dockBtn, #pagesTab')) return;
   closePanels();
   for (const i of ['name', 'rNum']) if (document.activeElement === $(i)) $(i).blur();
   if (e.pointerType === 'touch') {
@@ -458,12 +460,29 @@ function drawFrame() {
   $('gripW').hidden = !(one() && one().t === 't' && !one().clip && !pend()); frameAt(selBox());
 }
 function setTool(t) { closeEdit(); note = null; prefs.tool = t; if (t !== 'lasso') sels = []; savePrefs(); ui(); }
+// Materiales. prefs.out = los que se quedan a la vista (null: todos); el resto está en el estuche.
+const PENS = [...Object.keys(TOOLS), 'lasso'], KITS = ['fill', 'text', 'photo', 'note', 'ruler'];
+const toolName = t => TOOLS[t] ? TOOLS[t].name : { lasso: 'Seleccionar', fill: 'Cubo de relleno', text: 'Texto', photo: 'Añadir foto', note: 'Añadir pósit', ruler: 'Regla' }[t];
+const toolPic = t => PENS.includes(t) ? penSvg(t, esc(prefs.color[t] || '#fff')) : t === 'fill' ? bucketSvg(prefs.unfill ? 'none' : prefs.color.fill) : I[t];
+const toolOn = t => t === 'ruler' ? prefs.ruler : prefs.tool === t, isOut = t => !prefs.out || prefs.out.includes(t);
 function drawTools() {
-  const b = (t, name, html, cls) => `<button class="${cls}" data-tool="${t}" aria-label="${name}" title="${name}" aria-pressed="${prefs.tool === t}">${html}</button>`;
-  const html = Object.keys(TOOLS).map(t => b(t, TOOLS[t].name, penSvg(t, esc(prefs.color[t] || '#fff')), 'pen')).join('') + b('lasso', 'Seleccionar', penSvg('lasso'), 'pen') + '<hr><div id="kits">' + b('fill', 'Cubo de relleno', bucketSvg(prefs.unfill ? 'none' : prefs.color.fill), 'kit') + b('text', 'Texto', I.text, 'kit') + b('photo', 'Añadir foto', I.photo, 'kit') + b('note', 'Añadir pósit', I.note, 'kit') + `<button class="kit" data-tool="ruler" aria-label="Regla" title="Regla" aria-pressed="${prefs.ruler}">${I.ruler}</button></div>`;
+  const b = t => `<button class="${PENS.includes(t) ? 'pen' : 'kit'}" data-tool="${t}" aria-label="${toolName(t)}" title="${toolName(t)}" aria-pressed="${toolOn(t)}">${toolPic(t)}</button>`;
+  const show = t => isOut(t) || toolOn(t); // lo que se está usando se ve aunque sea del estuche
+  const html = PENS.filter(show).map(b).join('') + '<hr><div id="kits">' + KITS.filter(show).map(b).join('') + `<button class="kit" data-case aria-label="Estuche" title="Estuche" aria-expanded="${!$('caseMenu').hidden}">${I.case}</button></div>`;
   if (drawTools.h !== html) $('tools').innerHTML = drawTools.h = html;
+  const m = $('dockBtn'); m.setAttribute('aria-label', prefs.dockMin ? 'Abrir el estuche' : 'Minimizar el estuche'); m.title = m.getAttribute('aria-label'); m.className = prefs.dockMin ? PENS.includes(prefs.tool) ? 'pen' : 'kit' : ''; m.innerHTML = prefs.dockMin ? toolPic(prefs.tool) : I.fold;
 }
-$('tools').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.tool === 'ruler') return toggleRuler(); if (b.dataset.tool === 'note') return addNote(); b.dataset.tool === 'photo' ? $('file').click() : setTool(b.dataset.tool); };
+function drawCase() {
+  $('caseMenu').innerHTML = '<h2>Estuche</h2><p>Toca un material para usarlo. Marca los que quieres tener siempre a la vista.</p><ul>' + [...PENS, ...KITS].map(t => `<li><button class="use ${PENS.includes(t) ? 'pen' : 'kit'}" data-use="${t}"><i>${toolPic(t)}</i>${toolName(t)}</button><label><input type="checkbox" data-out="${t}" aria-label="${toolName(t)} a la vista" ${isOut(t) ? 'checked' : ''}></label></li>`).join('') + '</ul>';
+}
+function toggleCase(show = $('caseMenu').hidden) { if (show) { closeEdit(); closePanels(true); drawCase(); } $('caseMenu').hidden = !show; drawTools(); }
+$('caseMenu').onclick = e => { const b = e.target.closest('[data-use]'); if (b) { toggleCase(false); useTool(b.dataset.use); } };
+$('caseMenu').onchange = e => { const t = e.target.dataset.out; if (!t) return; const all = [...PENS, ...KITS]; prefs.out = all.filter(k => k === t ? e.target.checked : isOut(k)); if (prefs.out.length === all.length) prefs.out = null; savePrefs(); drawTools(); };
+$('dockBtn').onclick = () => { closePanels(true); prefs.dockMin = !prefs.dockMin; savePrefs(); ui(); };
+const foldPages = v => { prefs.pagesMin = v; savePrefs(); ui(); drawThumbs(); };
+$('pagesFold').onclick = () => foldPages(true); $('pagesTab').onclick = () => foldPages(false);
+function useTool(t) { if (t === 'ruler') toggleRuler(); else if (t === 'note') addNote(); else if (t === 'photo') $('file').click(); else setTool(t); }
+$('tools').onclick = e => { const b = e.target.closest('button'); if (b) 'case' in b.dataset ? toggleCase() : useTool(b.dataset.tool); };
 function toggleRuler() { prefs.ruler = !prefs.ruler; savePrefs(); if (prefs.ruler && (!isDraw(prefs.tool) || prefs.tool === 'eraser')) setTool('pen'); drawTools(); drawRuler(); }
 function setAngle(v) { prefs.angle = clamp(Math.round(v) || 0, 0, 180); savePrefs(); drawRuler(); }
 function drawRuler() {
@@ -560,8 +579,8 @@ function addPage(o, bg, g) { closeEdit(); const n = [...pages]; n.splice(cur + 1
 function delPage() { if (pages.length < 2) return; closeEdit(); commit(pages.filter((_, i) => i !== cur), Math.max(0, cur - (cur === pages.length - 1 ? 1 : 0))); sels = []; refresh(true); toast('Hoja eliminada', 'Deshacer', () => travel(undo, redo)); }
 $('prev').onclick = () => goTo(cur - 1); $('next').onclick = () => goTo(cur + 1); $('plus').onclick = () => { addPage(page().o, page().bg, page().g); toast(`Hoja ${cur + 1} añadida`); }; // al momento, igual que la hoja en la que estás $('fit').onclick = fit;
 $('addRow').onclick = e => { const b = e.target.closest('button'); if (b) askPage(b.dataset.add); };
-$('count').onclick = () => { const o = $('pages').classList.toggle('open'); $('count').setAttribute('aria-expanded', o); drawThumbs(); };
-function closePanels(all) { $('pages').classList.remove('open'); $('count').setAttribute('aria-expanded', false); $('sheetMenu').hidden = true; $('sheetBtn').setAttribute('aria-expanded', false); if (all || innerWidth < 900) { $('layerMenu').hidden = true; $('layerBtn').setAttribute('aria-expanded', false); } }
+$('count').onclick = () => { if (innerWidth >= 900) return foldPages(!prefs.pagesMin); const o = $('pages').classList.toggle('open'); $('count').setAttribute('aria-expanded', o); drawThumbs(); };
+function closePanels(all) { if (!$('caseMenu').hidden) { $('caseMenu').hidden = true; drawTools(); } $('pages').classList.remove('open'); $('count').setAttribute('aria-expanded', false); $('sheetMenu').hidden = true; $('sheetBtn').setAttribute('aria-expanded', false); if (all || innerWidth < 900) { $('layerMenu').hidden = true; $('layerBtn').setAttribute('aria-expanded', false); } }
 
 /* ---------- Arrastrar la selección a otra hoja o capa ---------- */
 const layerName = ls => { let k = 1; while (ls.some(l => l.name === 'Capa ' + k)) k++; return 'Capa ' + k; };
@@ -569,10 +588,10 @@ const layerName = ls => { let k = 1; while (ls.some(l => l.name === 'Capa ' + k)
 function startCarry() {
   const g = document.createElement('canvas'), b = act.b, k = Math.min(120 / b.w, 120 / b.h, 1), src = $('cSel'); g.id = 'ghost'; g.width = Math.max(1, b.w * k * 2); g.height = Math.max(1, b.h * k * 2); g.style.width = g.width / 2 + 'px';
   g.getContext('2d').drawImage(src, b.x * RES, b.y * RES, b.w * RES, b.h * RES, 0, 0, g.width, g.height); g.hidden = true; document.body.append(g); act.ghost = g;
-  if (innerWidth < 900) {
+  if (!thumbsVisible()) {
     const mk = (kind, v, label, pic) => { const e = document.createElement('div'); e.dataset.drop = kind; e.dataset.v = v; if (pic) e.append(pic); const s = document.createElement('span'); s.textContent = label; e.append(s); return e; };
     $('strip').replaceChildren(...pages.flatMap((p, i) => i === cur ? [] : [mk('page', i, i + 1, thumbCache.has(p) || Math.abs(i - cur) < 4 ? thumb(p) : null)]), mk('new', page().o, '+ Hoja'), mk('newlayer', '', '+ Capa'));
-    $('strip').hidden = false; $('pager').style.visibility = 'hidden'; const next = $('strip').querySelector(`[data-v="${cur + 1}"]`); if (next) $('strip').scrollLeft = next.offsetLeft - 60;
+    $('strip').hidden = false; $('pager').style.visibility = $('dockBtn').style.visibility = 'hidden'; const next = $('strip').querySelector(`[data-v="${cur + 1}"]`); if (next) $('strip').scrollLeft = next.offsetLeft - 60;
   }
   act.auto = setInterval(() => { // cerca del borde de la lista, se desplaza sola
     const a = act; if (!a || !a.at) return; const [x, y] = a.at;
@@ -589,7 +608,7 @@ function overDrop(e) {
   const away = !!t || a.out; a.ghost.hidden = !away; $('cSel').style.visibility = $('frame').style.visibility = away ? 'hidden' : ''; a.ghost.style.transform = `translate(${e.clientX}px,${e.clientY}px) translate(-50%,-50%)`;
 }
 function endCarry(a) {
-  clearInterval(a.auto); if (a.ghost) a.ghost.remove(); a.ghost = null; $('strip').hidden = true; $('pager').style.visibility = $('cSel').style.visibility = $('frame').style.visibility = ''; document.querySelectorAll('.over').forEach(x => x.classList.remove('over'));
+  clearInterval(a.auto); if (a.ghost) a.ghost.remove(); a.ghost = null; $('strip').hidden = true; $('dockBtn').style.visibility = $('pager').style.visibility = $('cSel').style.visibility = $('frame').style.visibility = ''; document.querySelectorAll('.over').forEach(x => x.classList.remove('over'));
 }
 function pasteTo(a) { // lo soltado va a una capa nueva de la otra hoja, o a la capa elegida de esta
   const { kind, v } = a.to, from = page(); let its = a.its; drop();
@@ -819,7 +838,7 @@ function example() { // primera vez: una muestra de lo que hay
 }
 
 /* ---------- Arranque ---------- */
-for (const [id, i] of [['back', 'back'], ['undo', 'undo'], ['redo', 'redo'], ['layerBtn', 'layers'], ['sheetBtn', 'sheet'], ['prev', 'back'], ['next', 'next'], ['plus', 'plus'], ['fit', 'fit']]) $(id).innerHTML = I[i];
+for (const [id, i] of [['back', 'back'], ['undo', 'undo'], ['redo', 'redo'], ['layerBtn', 'layers'], ['sheetBtn', 'sheet'], ['pagesFold', 'back'], ['pagesTab', 'next'], ['prev', 'back'], ['next', 'next'], ['plus', 'plus'], ['fit', 'fit']]) $(id).innerHTML = I[i];
 $('addLayer').innerHTML = I.plus + 'Nueva capa';
 $('pdf').insertAdjacentHTML('afterbegin', I.down);
 const start = async () => {

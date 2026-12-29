@@ -37,6 +37,7 @@
     <button id="pdf"><span>PDF</span></button>
   </header>
   <aside id="pages" aria-label="Hojas">
+    <div id="pagesTop"><span>Hojas</span><button id="pagesFold" aria-label="Minimizar las hojas" title="Minimizar las hojas"></button></div>
     <div id="thumbs"></div>
     <p id="sortTip">Mantén pulsada una hoja para moverla.</p>
     <div id="addRow"><button data-add="p" data-drop="new" data-v="p"><i class="sheet p"></i>+ Vertical</button><button data-add="l" data-drop="new" data-v="l"><i class="sheet l"></i>+ Horizontal</button></div>
@@ -50,6 +51,8 @@
       <svg id="loop" hidden aria-hidden="true"><path/></svg>
       <div id="frame" hidden><b id="grip"></b><b id="gripW"></b></div>
     </div>
+    <button id="pagesTab" aria-label="Mostrar las hojas" title="Mostrar las hojas"></button>
+    <button id="dockBtn"></button>
     <div id="strip" hidden></div>
     <nav id="pager">
       <button id="prev" aria-label="Hoja anterior"></button>
@@ -62,6 +65,7 @@
   <div id="sheetMenu" hidden></div>
   <div id="layerMenu" hidden><div><h2>Capas</h2><button id="addLayer" class="act" data-drop="newlayer"></button></div><ul></ul></div>
   <footer id="dock">
+    <div id="caseMenu" hidden></div>
     <div id="opts"></div>
     <div id="ruler" hidden>
       <button id="rLess" aria-label="Un grado menos">−</button>
