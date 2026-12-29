@@ -96,15 +96,19 @@ const Ink = (() => {
     for (const P of it.paths) { c.moveTo(P[0], P[1]); for (let i = 2; i < P.length; i += 2) c.lineTo(P[i], P[i + 1]); c.closePath(); }
     c.fill('evenodd');
   }
+  // Fotos de cada tablero, ya descodificadas. Las que llevan e: true (documentos y trozos cortados) van en la capa de relleno: se pueden borrar con la goma.
+  const pics = new Map();
   let scratch;
   function drawOn(c, it) {
-    const draw = it.t === 'f' ? fillOn : strokeOn; if (!it.cut) return draw(c, it);
+    const draw = it.t === 'f' ? fillOn : it.t === 'i' ? photoOn : it.t === 't' ? text : strokeOn; if (!it.cut && !it.clip) return draw(c, it);
     scratch ||= document.createElement('canvas').getContext('2d'); // lleva trozos borrados: se recorta aparte
     scratch.canvas.width = c.canvas.width; scratch.canvas.height = c.canvas.height; scratch.setTransform(c.getTransform()); draw(scratch, it);
-    for (const e of it.cut) strokeOn(scratch, { ...e, tool: 'eraser' });
+    for (const e of it.cut || []) strokeOn(scratch, { ...e, tool: 'eraser' });
+    for (const k of it.clip || []) { scratch.globalCompositeOperation = k.out ? 'destination-out' : 'destination-in'; fillOn(scratch, { color: '#000', paths: [k.poly] }); } // cortado con el boli de seleccionar
     c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(scratch.canvas, 0, 0); c.restore();
   }
-  const stroke = (it, K) => { for (const c of it.t === 'f' ? [K.fill] : targets(it, K)) drawOn(c, it); };
+  const photoOn = (c, it) => photo(c, it, pics.get(it.asset));
+  const stroke = (it, K) => { for (const c of it.t !== 's' ? [K.fill] : targets(it, K)) drawOn(c, it); };
 
   function paper(ctx, page) {
     const { w, h } = sizeOf(page), P = PAPERS[page.paper] || PAPERS.white, g = page.g || GRID;
@@ -157,15 +161,15 @@ const Ink = (() => {
   const layersOf = page => page.layers || [{ id: null }];
   const itemsOf = (page, layer) => page.items.filter(i => layer.id === null || i.l === layer.id);
 
-  function drawPhotos(ctx, page, items, bitmaps) { const { w, h } = sizeOf(page); ctx.clearRect(0, 0, w, h); for (const it of items) if (it.t === 'i') photo(ctx, it, bitmaps.get(it.asset)); }
-  const isInk = i => i.t === 's' || i.t === 'f';
+  function drawPhotos(ctx, page, items, bitmaps) { const { w, h } = sizeOf(page); ctx.clearRect(0, 0, w, h); for (const it of items) if (it.t === 'i' && !it.e) photo(ctx, it, bitmaps.get(it.asset)); }
+  const isInk = i => i.t === 's' || i.t === 'f' || i.t === 'i' && i.e;
   function drawInk(K, page, items) {
     const { w, h } = sizeOf(page); for (const k of ['fill', 'hl', 'ink']) K[k].clearRect(0, 0, w, h);
     for (const it of items) if (isInk(it)) stroke(it, K);
   }
   function drawText(ctx, page, items, skip) {
     const { w, h } = sizeOf(page); ctx.clearRect(0, 0, w, h);
-    for (const it of items) if (it.t === 't' && it.id !== skip) text(ctx, it);
+    for (const it of items) if (it.t === 't' && it.id !== skip) drawOn(ctx, it);
   }
   const hlBlend = page => (PAPERS[page.paper] || {}).dark ? { op: 'source-over', alpha: .45 } : { op: 'multiply', alpha: 1 };
 
@@ -179,7 +183,7 @@ const Ink = (() => {
     const { w, h } = sizeOf(page), b = hlBlend(page); let K, mask;
     for (const layer of layers) {
       if (layer.hidden) continue; const items = itemsOf(page, layer); if (!items.length) continue;
-      for (const it of items) if (it.t === 'i') photo(out, it, bitmaps.get(it.asset));
+      for (const it of items) if (it.t === 'i' && !it.e) photo(out, it, bitmaps.get(it.asset));
       if (items.some(isInk)) {
         K ||= { fill: sheet(page, out.canvas), hl: sheet(page, out.canvas), ink: sheet(page, out.canvas) }; drawInk(K, page, items);
         out.drawImage(K.fill.canvas, 0, 0, w, h); let src = K.hl.canvas;
@@ -191,7 +195,7 @@ const Ink = (() => {
         out.globalCompositeOperation = b.op; out.globalAlpha = b.alpha; out.drawImage(src, 0, 0, w, h);
         out.globalCompositeOperation = 'source-over'; out.globalAlpha = 1; out.drawImage(K.ink.canvas, 0, 0, w, h);
       }
-      for (const it of items) if (it.t === 't') text(out, it);
+      for (const it of items) if (it.t === 't') drawOn(out, it);
     }
     for (const x of [K && K.fill, K && K.hl, K && K.ink, mask]) if (x) x.canvas.width = 0; // iOS libera antes la memoria así
   }
@@ -204,5 +208,5 @@ const Ink = (() => {
   }
   const loadFonts = () => Promise.all(Object.values(FONTS).map(f => document.fonts.load('20px ' + f.css, 'Aáñ'))).catch(() => {});
 
-  return { MM, GRID, sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, paper, layersOf, itemsOf, drawPhotos, drawInk, drawText, hlBlend, stroke, fillOn, flatten, compose, loadFonts };
+  return { pics, MM, GRID, sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, paper, layersOf, itemsOf, drawPhotos, drawInk, drawText, hlBlend, stroke, fillOn, flatten, compose, loadFonts };
 })();

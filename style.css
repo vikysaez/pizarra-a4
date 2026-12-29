@@ -17,7 +17,7 @@ svg{display:block}
 #home header{display:flex;align-items:center;justify-content:space-between;max-width:1240px;margin:0 auto 24px}
 h1{font-size:clamp(32px,5vw,46px);line-height:1.05;font-weight:600;margin:0}
 #new,#boards{max-width:1240px;margin:0 auto;display:grid;gap:16px}
-#new{grid-template-columns:1fr 1fr}
+#new{grid-template-columns:repeat(3,minmax(0,1fr))}
 #new button{display:flex;align-items:center;justify-content:center;gap:18px;min-height:132px;padding:16px;border-radius:14px;background:var(--chalk);color:#17211d;font-weight:500;font-size:18px}
 .sheet{flex:none;background:#fff;border:2px solid #17211d;border-radius:2px;box-shadow:4px 4px 0 #17211d}
 .sheet.p{width:50px;height:71px}.sheet.l{width:71px;height:50px}
@@ -98,13 +98,13 @@ input[type=range]{width:150px;height:44px;accent-color:var(--ink);margin:0}
 #toast button{color:var(--chalk);font-weight:500;min-height:32px}
 dialog{border:0;border-radius:16px;background:var(--bar);color:var(--ink);padding:20px;width:min(340px,calc(100vw - 32px))}
 dialog::backdrop{background:#0008}#ask p{margin:0 0 18px}#ask div{display:flex;gap:10px}
-#ask button{flex:1;min-height:46px;border-radius:10px;border:1px solid var(--line)}#pick{width:min(620px,calc(100vw - 32px))}
-#pick h2{font-size:22px;font-weight:600;line-height:1.1;margin:0 0 14px}
-#pick .seg button{flex:1}
+#ask button{flex:1;min-height:46px;border-radius:10px;border:1px solid var(--line)}#pick,#send{width:min(620px,calc(100vw - 32px))}
+#pick h2,#send h2{font-size:22px;font-weight:600;line-height:1.1;margin:0 0 14px}
+#pick .seg button,#send .seg button{flex:1}
 #pickBg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0 14px;align-items:end}
 #pickBg button{font-size:15px;font-weight:500;padding:4px;border-radius:8px}
 #pickBg canvas{display:block;width:100%;height:auto;border:1px solid light-dark(#aab5b0,#5a6862);border-radius:3px;margin-bottom:8px}
-#pickNo{width:100%;min-height:46px;border-radius:10px;border:1px solid var(--line)}
+#pickNo,#pickDoc,#sendNo{width:100%;min-height:46px;border-radius:10px;border:1px solid var(--line)}
 @media(max-width:480px){#pickBg{grid-template-columns:repeat(2,minmax(0,1fr))}#pickBg canvas{width:auto;max-width:100%;max-height:min(150px,20vh);margin-inline:auto}}
 #ask .danger{background:#c9302c;color:#fff;border:0}
 
@@ -173,3 +173,12 @@ dialog::backdrop{background:#0008}#ask p{margin:0 0 18px}#ask div{display:flex;g
 .note textarea{display:block;width:100%;height:100%;border:0;padding:0;margin:0;background:none;resize:none;outline:0;font:inherit;color:inherit;overflow:auto;touch-action:auto;user-select:text;-webkit-user-select:text}
 .note .pin{position:absolute;left:50%;top:-9px;width:20px;height:20px;margin-left:-10px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ff8a80,#d32f2f 55%,#9a1f1f);box-shadow:1px 4px 3px #0005;pointer-events:none}
 .note b{position:absolute;right:0;bottom:0;width:22px;height:22px;margin:-11px;border-radius:50%;background:#1f7ae0;border:3px solid #fff;transform:translate(3px,3px) scale(var(--inv))}
+
+/* Documentos y enviar a otra hoja */
+.sheet.doc{background:linear-gradient(#17211d,#17211d) 8px 14px/26px 3px no-repeat,linear-gradient(#17211d,#17211d) 8px 24px/30px 3px no-repeat,linear-gradient(#17211d,#17211d) 8px 34px/30px 3px no-repeat,linear-gradient(#17211d,#17211d) 8px 44px/18px 3px no-repeat,#fff}
+#pickDoc{margin-bottom:8px;font-weight:500}
+#sendTo{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:12px;align-items:end;max-height:46vh;overflow:auto;margin:16px 0 14px;padding:4px}
+#sendTo button{font-size:14px;min-height:44px}
+#sendTo canvas,#sendTo .new{display:block;max-width:100%;height:auto;margin:0 auto 6px;border:1px solid light-dark(#aab5b0,#5a6862);border-radius:3px}
+#sendTo .new{width:76px;height:108px;display:grid;place-items:center;border-style:dashed}
+@media(max-width:480px){#new button{font-size:14px}}
