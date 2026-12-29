@@ -16,13 +16,16 @@
 </head>
 <body>
 <main id="home">
-  <header><h1>Mis pizarras</h1></header>
+  <nav id="crumbs" aria-label="Carpetas" hidden></nav>
+  <header><h1 id="title">Mis pizarras</h1><button id="addDir"></button></header>
   <section id="new">
     <button data-new="p"><i class="sheet p"></i><span>Nueva vertical</span></button>
     <button data-new="l"><i class="sheet l"></i><span>Nueva horizontal</span></button>
     <button data-new="doc"><i class="sheet p doc"></i><span>Abrir PDF o Word</span></button>
   </section>
+  <section id="dirs" aria-label="Carpetas" hidden></section>
   <section id="boards" aria-label="Pizarras guardadas"></section>
+  <p id="emptyDir" hidden>Esta carpeta está vacía. Crea aquí una pizarra o arrastra una desde fuera.</p>
   <p id="where">Se guardan en este dispositivo y en este navegador.</p>
 </main>
 
@@ -39,8 +42,8 @@
   <aside id="pages" aria-label="Hojas">
     <div id="pagesTop"><span>Hojas</span><button id="pagesFold" aria-label="Minimizar las hojas" title="Minimizar las hojas"></button></div>
     <div id="thumbs"></div>
-    <p id="sortTip">Mantén pulsada una hoja o carpeta para moverla.</p>
-    <div id="addRow"><button data-add="p" aria-label="Añadir hoja vertical" title="Añadir hoja vertical" data-drop="new" data-v="p"><i class="sheet p"></i>+<span> Vertical</span></button><button data-add="l" aria-label="Añadir hoja horizontal" title="Añadir hoja horizontal" data-drop="new" data-v="l"><i class="sheet l"></i>+<span> Horizontal</span></button><button id="addFold">+ Carpeta</button></div>
+    <p id="sortTip">Mantén pulsada una hoja para moverla.</p>
+    <div id="addRow"><button data-add="p" aria-label="Añadir hoja vertical" title="Añadir hoja vertical" data-drop="new" data-v="p"><i class="sheet p"></i>+ Vertical</button><button data-add="l" aria-label="Añadir hoja horizontal" title="Añadir hoja horizontal" data-drop="new" data-v="l"><i class="sheet l"></i>+ Horizontal</button></div>
   </aside>
   <div id="panes">
   <div id="other" data-drop="page" hidden><div id="oPage"><canvas id="oPic"></canvas><div id="oNotes"></div></div><span id="oNum"></span></div>
@@ -86,6 +89,7 @@
 </div>
 
 <dialog id="ask"><p></p><div><button value="no">Cancelar</button><button value="yes" class="danger">Borrar</button></div></dialog>
+<dialog id="menu"></dialog>
 <dialog id="pick" aria-labelledby="pickT">
   <h2 id="pickT">Elige la hoja</h2>
   <div class="seg" id="pickO"><button data-o="p">Vertical</button><button data-o="l">Horizontal</button></div>

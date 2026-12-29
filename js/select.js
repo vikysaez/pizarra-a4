@@ -97,5 +97,5 @@ const Pick = (() => {
     const n = it.t === 't' ? { ...it, x: X(it.x), y: Y(it.y), w: it.w * f, size: it.size * f } : it.t === 'i' ? { ...it, x: X(it.x), y: Y(it.y), w: it.w * f, h: it.h * f } : it.t === 's' ? S(it) : { ...it, paths: it.paths.map(flat) };
     if (it.cut) n.cut = it.cut.map(S); if (it.clip) n.clip = it.clip.map(k => ({ ...k, poly: flat(k.poly) })); return n;
   }
-  return { box, union, overlap, polyBox, within, halves, turn, byPath, at, carry, transform, inBox };
+  return { meet, box, union, overlap, polyBox, within, halves, turn, byPath, at, carry, transform, inBox };
 })();
