@@ -10,6 +10,7 @@ No hay nada que compilar: `python3 -m http.server` y abre http://localhost:8000.
 
 ## Archivos
 - `js/ink.js`: papeles, pinceles y pintado de una hoja. Pantalla, miniatura y PDF usan lo mismo.
+- `js/shapes.js`: reconoce líneas y figuras hechas a mano y las vuelve perfectas.
 - `js/store.js`: guardado en el propio dispositivo (IndexedDB). Las pizarras nunca salen de él.
 - `js/pdf.js`: generador de PDF A4.
 - `js/app.js`: gestos, texto, fotos, hojas, deshacer y pantalla de inicio.

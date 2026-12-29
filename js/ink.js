@@ -4,6 +4,8 @@ const Ink = (() => {
   const A4 = [794, 1123];
   const sizeOf = p => p.o === 'l' ? { w: A4[1], h: A4[0] } : { w: A4[0], h: A4[1] };
 
+  const MM = 96 / 25.4, GRID = 30; // unidades por milímetro; separación de cuadros, líneas y puntos si la hoja no dice otra
+
   const PAPERS = {
     white: { name: 'Blanco', bg: '#ffffff', line: '#c3d3e2' },
     cream: { name: 'Crema', bg: '#fdf4dc', line: '#dccfa8' },
@@ -93,7 +95,7 @@ const Ink = (() => {
   }
 
   function paper(ctx, page) {
-    const { w, h } = sizeOf(page), P = PAPERS[page.paper] || PAPERS.white, g = 30;
+    const { w, h } = sizeOf(page), P = PAPERS[page.paper] || PAPERS.white, g = page.g || GRID;
     ctx.fillStyle = P.bg; ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = ctx.fillStyle = P.line; ctx.lineWidth = 1;
     ctx.beginPath();
@@ -165,5 +167,5 @@ const Ink = (() => {
   }
   const loadFonts = () => Promise.all(Object.values(FONTS).map(f => document.fonts.load('20px ' + f.css, 'Aáñ'))).catch(() => {});
 
-  return { sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, drawBase, drawInk, drawText, hlBlend, compose, loadFonts };
+  return { MM, GRID, sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, drawBase, drawInk, drawText, hlBlend, stroke, compose, loadFonts };
 })();
