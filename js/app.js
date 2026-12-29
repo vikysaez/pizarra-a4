@@ -412,6 +412,22 @@ function up(e) {
   }
 }
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
+// Borde de la goma: un aro del tamaño exacto de lo que borra. Con el dedo, que lo tapa, se ve además ampliado en una lupa.
+function rim(e) {
+  const a = act, on = a ? a.id === e.pointerId && a.k === 'draw' && a.s.tool === 'eraser' : e.type === 'pointermove' && prefs.tool === 'eraser' && e.pointerType !== 'touch' && !e.target.closest('button, .note') && !layer().hidden;
+  $('rim').hidden = !on; $('lens').hidden = !(on && a && e.pointerType === 'touch'); stage.classList.toggle('rub', !!on); if (!on) return;
+  const P = a && a.s.pts, [x, y] = P && P.length ? P.slice(-3) : toPage(e), d = a ? a.s.size : prefs.size.eraser;
+  $('rim').style.cssText = `width:${d}px;height:${d}px;transform:translate(${x - d / 2}px,${y - d / 2}px)`; if (!$('lens').hidden) lens(e, x, y, d);
+}
+function lens(e, x, y, d) {
+  const c = $('lens'), D = 132, k = clamp(100 / d, view.z * 1.2, view.z * 2.5), q = D / k, r = Math.min(2, devicePixelRatio), [px, py] = local(e), g = c.getContext('2d'); if (c.width !== D * r) c.width = c.height = D * r;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#2b6450'; g.fillRect(0, 0, c.width, c.height); g.setTransform(r * k, 0, 0, r * k, r * (D / 2 - x * k), r * (D / 2 - y * k));
+  const { w, h } = Ink.sizeOf(page()), x0 = clamp(x - q / 2, 0, w), y0 = clamp(y - q / 2, 0, h), W = clamp(x + q / 2, 0, w) - x0, H = clamp(y + q / 2, 0, h) - y0;
+  if (W > 0 && H > 0) for (const n in ctx) { const s = ctx[n].canvas; if (s.hidden) continue; g.globalAlpha = s.style.opacity || 1; g.globalCompositeOperation = s.style.mixBlendMode === 'multiply' ? 'multiply' : 'source-over'; g.drawImage(s, x0 * RES, y0 * RES, W * RES, H * RES, x0, y0, W, H); }
+  g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; for (const [o, col] of [[2.2, '#fff'], [.8, '#111']]) { g.beginPath(); g.arc(x, y, d / 2 + o / k, 0, 7); g.lineWidth = 1.6 / k; g.strokeStyle = col; g.stroke(); }
+  const top = py - D - 46, left = top > 4 ? px - D / 2 : px + (px > D + 60 ? -D - 46 : 46); c.style.transform = `translate(${clamp(left, 4, stage.clientWidth - D - 4)}px,${Math.max(4, top)}px)`;
+}
+for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave']) stage.addEventListener(t, rim);
 function cancelAct() { const a = act; act = null; if (!a) return; clearTimeout(a.hold); drawLoop(null); if (a.its) { endCarry(a); drop(); } if (a.sels0) sels = a.sels0; if (a.before) ({ pages, cur } = a.before); if (a.k === 'draw') paint('ink'); else if (a.k === 'note') drawNotes(); else if (a.before) { paint(); drawFrame(); } }
 const two = () => { const [a, b] = [...touches.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1 }; };
 function startPinch() { pinch = two(); }

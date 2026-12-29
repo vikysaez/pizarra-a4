@@ -257,3 +257,8 @@ dialog::backdrop{background:#0008}#ask p{margin:0 0 18px}#ask div{display:flex;g
   .foot,.foot.none{width:auto;height:14px;border-radius:0 0 12px 12px;margin:0 0 6px;padding:0}.foot.none{height:48px;padding:0 8px}
   .th[data-d]:not([data-d="0"]){align-items:center}#addRow button{min-height:46px}
 }
+
+/* Borde de la goma */
+#rim{position:absolute;left:0;top:0;border-radius:50%;pointer-events:none;box-shadow:0 0 0 calc(1.5px*var(--inv)) #111,0 0 0 calc(3px*var(--inv)) #fff}
+#lens{position:absolute;left:0;top:0;width:132px;height:132px;border-radius:50%;pointer-events:none;box-shadow:0 0 0 3px var(--bar),0 6px 20px #0008}
+#rim[hidden],#lens[hidden]{display:none}#stage.rub{cursor:none}

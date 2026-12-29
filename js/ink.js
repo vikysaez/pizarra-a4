@@ -57,7 +57,7 @@ const Ink = (() => {
     const P = s.pts, at = k => { k = Math.max(0, k) * 3; return [P[k], P[k + 1], P[k + 2]]; };
     const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
     const c = at(i - 1), b = at(i);
-    const from = i < 2 ? c : mid(at(i - 2), c), to = last ? b : mid(c, b);
+    const er = s.tool === 'eraser', from = er || i < 2 ? c : mid(at(i - 2), c), to = er || last ? b : mid(c, b); // la goma llega siempre hasta el puntero, para que coincida con su borde
     ctx.save();
     if (s.tool === 'eraser') ctx.globalCompositeOperation = 'destination-out';
     ctx.lineCap = ctx.lineJoin = 'round';
