@@ -14,6 +14,7 @@ const I = {
   copy: ic('<path d="M9 9h11v11H9zM15 9V4H4v11h5"/>', 20), left: ic('<path d="M12 19V5M6 11l6-6 6 6"/>', 20),
   text: ic('<path d="M5 7V4h14v3M12 4v16M9 20h6"/>'), photo: ic('<path d="M3 5h18v14H3zM3 16l5-5 5 5 3-3 5 4"/><circle cx="15.5" cy="9" r="1.5"/>'),
   layers: ic('<path d="M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"/>'), eye: ic('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', 22), noeye: ic('<path d="M4 4l16 16M9.5 5.3A9 9 0 0112 5c6 0 10 7 10 7a17 17 0 01-3 3.6M6 7.5A17 17 0 002 12s4 7 10 7a9 9 0 004-1"/>', 22), lower: ic('<path d="M12 5v14M6 13l6 6 6-6"/>', 20),
+  note: ic('<path d="M4 4h16v10l-6 6H4zM20 14h-6v6M8 9h8M8 13h4"/>'),
   ruler: ic('<path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/>')
 };
 const penSvg = (t, c) => {
@@ -38,11 +39,11 @@ const HL = [['#ffe94a', 'Amarillo'], ['#a5f27c', 'Verde'], ['#8fe3ff', 'Celeste'
 const FILLS = [['#ffd84a', 'Amarillo'], ['#ff9db0', 'Rosa'], ['#8fd3f4', 'Celeste'], ['#9bdc8a', 'Verde claro'], ['#ffb066', 'Naranja'], ['#e0302b', 'Rojo'], ['#1f56d8', 'Azul'], [WHITE, 'Blanco']];
 const prefs = Object.assign({ tool: 'pen', finger: true, shapes: true, ruler: false, angle: 0, g: Ink.GRID, color: { pen: BLACK, brush: '#1f56d8', marker: '#e0302b', pencil: BLACK, hl: HL[0][0], text: BLACK, fill: '#ffd84a' }, size: { text: 28 }, font: 'normal' },
   (() => { try { return JSON.parse(localStorage.getItem('pizarra:prefs')) } catch { return null } })());
-prefs.color.fill ??= '#ffd84a'; if (prefs.tool === 'move') prefs.tool = 'lasso'; // ajustes de versiones anteriores
+prefs.color.note ??= '#ffe66b'; prefs.color.fill ??= '#ffd84a'; if (prefs.tool === 'move') prefs.tool = 'lasso'; // ajustes de versiones anteriores
 for (const t in TOOLS) prefs.size[t] ??= TOOLS[t].size;
 const savePrefs = () => { try { localStorage.setItem('pizarra:prefs', JSON.stringify(prefs)) } catch {} };
 
-let board = null, pages = [], cur = 0, sels = [], lifted = null, editing = null, undo = [], redo = [], warned = false;
+let board = null, pages = [], cur = 0, sels = [], lifted = null, note = null, noteEdit = null, editing = null, undo = [], redo = [], warned = false;
 const bitmaps = new Map(), saved = new Map(); // fotos listas para pintar; última versión guardada de cada hoja
 const page = () => pages[cur], item = id => page().items.find(i => i.id === id);
 const newPage = (o, like) => ({ id: uid(), layers: [{ id: 'c1', name: 'Capa 1' }], active: 'c1', o, bg: like ? like.bg : 'blank', paper: like ? like.paper : 'white', g: like ? like.g : prefs.g, items: [] });
@@ -138,13 +139,13 @@ function drawThumbs() {
   if (drawThumbs.at !== cur) { drawThumbs.at = cur; const c = box.children[cur]; if (c.offsetTop < box.scrollTop || c.offsetTop + c.offsetHeight > box.scrollTop + box.clientHeight || c.offsetLeft + c.offsetWidth > box.scrollLeft + box.clientWidth || c.offsetLeft < box.scrollLeft) c.scrollIntoView({ block: 'nearest', inline: 'center' }); }
 }
 function refresh(refit) {
-  sizeCanvas(); paint(); if (refit) fit(); ui(); drawThumbs();
+  note = null;  sizeCanvas(); paint(); if (refit) fit(); ui(); drawThumbs();
 }
 function ui() {
   $('undo').disabled = !undo.length; $('redo').disabled = !redo.length;
   $('prev').disabled = cur === 0; $('next').disabled = cur === pages.length - 1;
   $('count').textContent = `${cur + 1} de ${pages.length}`;
-  drawFrame(); drawTools(); drawOpts(); if (!$('sheetMenu').hidden) drawMenu();
+  drawNotes(); drawFrame(); drawTools(); drawOpts(); if (!$('sheetMenu').hidden) drawMenu();
 }
 
 /* ---------- Vista: zoom y desplazamiento ---------- */
@@ -175,12 +176,12 @@ function inLayers(find) { // primero la capa activa y luego las demás visibles,
 }
 const hit = (x, y) => inLayers(its => Pick.at(its, x, y, reach()));
 const picked = () => page().items.filter(i => sels.includes(i.id)), one = () => sels.length === 1 ? item(sels[0]) : null;
-function select(its) { sels = its.map(i => i.id); if (its.length && its[0].l !== page().active) activate(its[0].l); ui(); }
+function select(its) { note = null; sels = its.map(i => i.id); if (its.length && its[0].l !== page().active) activate(its[0].l); ui(); }
 
-stage.addEventListener('touchmove', e => { if (e.target !== $('edit')) e.preventDefault(); }, { passive: false }); // si no, el Apple Pencil pierde trazos
-stage.addEventListener('contextmenu', e => { if (e.target !== $('edit')) e.preventDefault(); });
+stage.addEventListener('touchmove', e => { if (e.target.tagName !== 'TEXTAREA') e.preventDefault(); }, { passive: false }); // si no, el Apple Pencil pierde trazos
+stage.addEventListener('contextmenu', e => { if (e.target.tagName !== 'TEXTAREA') e.preventDefault(); });
 stage.addEventListener('pointerdown', e => {
-  if (e.target === $('edit') || e.target.closest('#pager')) return;
+  if (e.target.tagName === 'TEXTAREA' || e.target.closest('#pager')) return;
   closePanels();
   for (const i of ['name', 'rNum']) if (document.activeElement === $(i)) $(i).blur();
   if (e.pointerType === 'touch') {
@@ -193,8 +194,11 @@ stage.addEventListener('pointerdown', e => {
   if (act) { if (e.pointerType === 'pen') cancelAct(); else return; }
   if (e.pointerType === 'pen' && prefs.finger && !prefs.penSeen) { prefs.penSeen = true; prefs.finger = false; savePrefs(); toast('Lápiz detectado: ahora el dedo mueve la hoja. Puedes cambiarlo en Tipo de hoja.'); }
   e.preventDefault(); stage.setPointerCapture(e.pointerId);
-  const [x, y] = toPage(e), id = e.pointerId, t = prefs.tool, was = !!editing;
+  const [x, y] = toPage(e), id = e.pointerId, t = prefs.tool, was = !!editing, el = e.target.closest('.note');
+  if (noteEdit) { closeNote(); note = null; ui(); if (!el) return; }
   closeEdit();
+  if (el) { act = { k: 'note', id, x, y, o: noteOf(el.dataset.id), grip: e.target.tagName === 'B', again: note === el.dataset.id, before: snap() }; if (!act.again) { note = act.o.id; sels = []; ui(); } return; }
+  if (note) { note = null; ui(); }
   if (isDraw(t) && e.pointerType === 'touch' && !prefs.finger) { act = { k: 'pan', id, p: local(e) }; return; }
   if (t !== 'lasso' && layer().hidden) { hiddenNote(); return; }
   if (isDraw(t)) {
@@ -285,6 +289,7 @@ stage.addEventListener('pointermove', e => {
   else if (a.k === 'draw' && a.fig) dragFigure([x, y]);
   else if (a.k === 'draw') { waitHold(e); const c = e.getCoalescedEvents ? e.getCoalescedEvents() : []; (c.length ? c : [e]).forEach(addPoint); }
   else if (a.k === 'pan') { const p = local(e); view.x += p[0] - a.p[0]; view.y += p[1] - a.p[1]; a.p = p; view.fitted = false; applyView(); }
+  else if (a.k === 'note') dragNote(x, y);
   else if (a.k === 'gmove' || a.k === 'gsize') dragSel(x, y);
   else if (a.k === 'lasso') { const c = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const q of c.length ? c : [e]) a.path.push(toPage(q)); drawLoop(a.path); }
   else if (a.k === 'width') { a.moved = true; pages = withPage({ ...page(), items: patchItem(a.o.id, { w: Math.max(a.o.size * 2, a.o.w + x - a.x) }) }); paint('text'); drawFrame(); }
@@ -306,7 +311,8 @@ function up(e) {
     if (f) { if (f.l !== page().active) activate(f.l); openEdit(f.id); } else if (!a.was) newText(a.x, a.y);
   } else if (a.k === 'gmove' || a.k === 'gsize') {
     if (a.its) settle(a); else if (a.k === 'gmove') { const f = hit(a.x, a.y); if (one() && one().t === 't' && f === one()) openEdit(f.id); else select(f ? [f] : []); }
-  } else if (a.k === 'width') { if (a.moved) { undo.push(a.before); redo = []; queueSave(); ui(); queueThumbs(); } }
+  } else if (a.k === 'note') { if (a.moved) { undo.push(a.before); redo = []; queueSave(); ui(); } else if (a.again) editNote(); }
+  else if (a.k === 'width') { if (a.moved) { undo.push(a.before); redo = []; queueSave(); ui(); queueThumbs(); } }
   else if (a.k === 'pan' && a.tap) { const p = local(e); if (Math.hypot(p[0] - a.p0[0], p[1] - a.p0[1]) < 8) tapSelect(...a.tap); }
   else if (a.k === 'lasso') {
     drawLoop(null); if (Math.max(...a.path.map(p => Math.hypot(p[0] - a.x, p[1] - a.y))) * view.z < 8) return tapSelect(a.x, a.y);
@@ -315,7 +321,7 @@ function up(e) {
   }
 }
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
-function cancelAct() { const a = act; act = null; if (!a) return; clearTimeout(a.hold); drawLoop(null); if (a.its) drop(); if (a.before) ({ pages, cur } = a.before); if (a.k === 'draw') paint('ink'); else if (a.before) { paint(); drawFrame(); } }
+function cancelAct() { const a = act; act = null; if (!a) return; clearTimeout(a.hold); drawLoop(null); if (a.its) drop(); if (a.before) ({ pages, cur } = a.before); if (a.k === 'draw') paint('ink'); else if (a.k === 'note') drawNotes(); else if (a.before) { paint(); drawFrame(); } }
 const two = () => { const [a, b] = [...touches.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1 }; };
 function startPinch() { pinch = two(); }
 function doPinch() { if (touches.size < 2) return; const n = two(); view.x += n.x - pinch.x; view.y += n.y - pinch.y; zoomAt(n.x, n.y, n.d / pinch.d); pinch = n; }
@@ -323,6 +329,58 @@ stage.addEventListener('wheel', e => {
   e.preventDefault(); const [x, y] = local(e);
   if (e.ctrlKey || e.metaKey) zoomAt(x, y, Math.exp(-e.deltaY * .01)); else { view.x -= e.deltaX; view.y -= e.deltaY; view.fitted = false; applyView(); }
 }, { passive: false });
+
+/* ---------- Pósits ---------- */
+// Van en page.notes, aparte de lo dibujado: por eso no salen en el PDF ni en las miniaturas y pueden asomar fuera de la hoja.
+const NOTES = [['#ffe66b', 'Amarillo'], ['#ffb3cf', 'Rosa'], ['#a9ddff', 'Celeste'], ['#c3f0a0', 'Verde'], ['#ffcb8a', 'Naranja']];
+const notes = () => page().notes || [], noteOf = id => notes().find(n => n.id === id), noteEl = id => [...$('notes').children].find(e => e.dataset.id === id);
+const patchNote = (id, d) => withPage({ ...page(), notes: notes().map(n => n.id === id ? { ...n, ...d } : n) });
+function addNote() {
+  closeEdit(); const { w, h } = Ink.sizeOf(page()), S = 190, k = notes().length % 5 * 26;
+  const n = { id: uid(), x: clamp((stage.clientWidth / 2 - view.x) / view.z - S / 2 + k, -S / 2, w - S / 2), y: clamp((stage.clientHeight * .4 - view.y) / view.z - S / 2 + k, -S / 2, h - S / 2), w: S, h: S, color: prefs.color.note, text: '', fixed: false };
+  commit(withPage({ ...page(), notes: [...notes(), n] })); note = n.id; sels = []; ui();
+}
+function styleNote(el, n) {
+  Object.assign(el.style, { left: n.x + 'px', top: n.y + 'px', width: n.w + 'px', height: n.h + 'px', background: n.color });
+  const t = el.querySelector('p,textarea'); let s = 26; el.style.fontSize = s + 'px'; while (s > 13 && t.scrollHeight > t.clientHeight + 1) el.style.fontSize = --s + 'px'; // la letra se encoge para que quepa
+}
+function drawNotes() {
+  if (noteEdit) return; if (note && !noteOf(note)) note = null; const box = $('notes');
+  box.replaceChildren(...notes().map(n => {
+    const el = document.createElement('div'), p = document.createElement('p'); el.className = 'note' + (n.fixed ? ' fixed' : ''); el.dataset.id = n.id;
+    p.textContent = n.text || (n.id === note ? 'Toca otra vez para escribir' : ''); if (!n.text) p.className = 'empty'; el.append(p);
+    if (n.fixed) { const i = document.createElement('i'); i.className = 'pin'; el.append(i); }
+    if (n.id === note) { el.setAttribute('aria-current', 'true'); if (!n.fixed) el.append(document.createElement('b')); }
+    return el;
+  }));
+  notes().forEach((n, i) => styleNote(box.children[i], n));
+}
+function dragNote(x, y) {
+  const a = act, o = a.o, dx = x - a.x, dy = y - a.y, { w, h } = Ink.sizeOf(page()); if (!a.moved && Math.hypot(dx, dy) * view.z < 6) return;
+  if (o.fixed) { if (!a.told) { a.told = true; a.again = false; toast('Este pósit está fijo', 'Soltar', () => { if (noteOf(o.id)) { note = o.id; setNote({ fixed: false }); } }); } return; }
+  a.moved = true;
+  const d = a.grip ? { w: clamp(o.w + dx, 90, 600), h: clamp(o.h + dy, 90, 600) } : { x: clamp(o.x + dx, -o.w - 20, w + 20), y: clamp(o.y + dy, -o.h - 20, h + 20) };
+  pages = patchNote(o.id, d); styleNote(noteEl(o.id), noteOf(o.id));
+}
+function setNote(d) { // varios cambios seguidos del mismo tipo cuentan como uno
+  const key = note + Object.keys(d), next = patchNote(note, d);
+  if (noteEdit) { noteEdit.changed = true; pages = next; queueSave(); styleNote(noteEl(note), noteOf(note)); return; }
+  if (d.color && setNote.key === key && performance.now() - setNote.at < 800) { pages = next; queueSave(); } else commit(next);
+  setNote.key = key; setNote.at = performance.now(); ui();
+}
+function editNote() {
+  const n = noteOf(note), el = noteEl(note); if (!n) return; const t = document.createElement('textarea'); t.value = n.text; t.setAttribute('aria-label', 'Texto del pósit'); t.placeholder = 'Escribe aquí';
+  el.querySelector('p').replaceWith(t); noteEdit = { id: n.id, text: n.text, before: snap() };
+  t.oninput = () => { pages = patchNote(n.id, { text: t.value }); queueSave(); styleNote(el, noteOf(n.id)); };
+  styleNote(el, n); t.focus({ preventScroll: true }); t.setSelectionRange(t.value.length, t.value.length);
+  if (matchMedia('(pointer:coarse)').matches) { const top = view.y + n.y * view.z, H = stage.clientHeight; if (top > H * .25) { noteEdit.refit = view.fitted; view.y += H * .12 - top; view.fitted = false; applyView(); } } // sitio para el teclado
+  drawOpts();
+}
+function closeNote() {
+  const e = noteEdit; if (!e) return; noteEdit = null; const n = noteOf(e.id); if (n && (n.text !== e.text || e.changed)) { undo.push(e.before); redo = []; }
+  if (e.refit) fit(); drawNotes(); $('undo').disabled = !undo.length;
+}
+function delNote() { const id = note; closeNote(); note = null; commit(withPage({ ...page(), notes: notes().filter(n => n.id !== id) })); ui(); }
 
 /* ---------- Texto ---------- */
 const ta = $('edit');
@@ -344,6 +402,7 @@ function styleEdit() {
 }
 ta.addEventListener('input', () => { liveItems(patchItem(editing.id, { text: ta.value })); styleEdit(); });
 function closeEdit() {
+  closeNote();
   if (!editing) return; const e = editing, it = item(e.id); editing = null; ta.hidden = true; ta.blur();
   if (it && !it.text.trim()) { liveItems(page().items.filter(i => i.id !== e.id)); sels = []; if (!e.fresh) { undo.push(e.before); redo = []; } }
   else if (e.fresh || e.changed || it.text !== e.text) { undo.push(e.before); redo = []; }
@@ -387,13 +446,13 @@ function drawFrame() {
   const its = editing ? [] : picked(); $('frame').hidden = !its.length; if (!its.length) return;
   $('gripW').hidden = !(one() && one().t === 't'); frameAt(Pick.union(its));
 }
-function setTool(t) { closeEdit(); prefs.tool = t; if (t !== 'lasso') sels = []; savePrefs(); ui(); }
+function setTool(t) { closeEdit(); note = null; prefs.tool = t; if (t !== 'lasso') sels = []; savePrefs(); ui(); }
 function drawTools() {
   const b = (t, name, html, cls) => `<button class="${cls}" data-tool="${t}" aria-label="${name}" title="${name}" aria-pressed="${prefs.tool === t}">${html}</button>`;
-  const html = Object.keys(TOOLS).map(t => b(t, TOOLS[t].name, penSvg(t, esc(prefs.color[t] || '#fff')), 'pen')).join('') + b('lasso', 'Seleccionar', penSvg('lasso'), 'pen') + '<hr><div id="kits">' + b('fill', 'Cubo de relleno', bucketSvg(prefs.color.fill), 'kit') + b('text', 'Texto', I.text, 'kit') + b('photo', 'Añadir foto', I.photo, 'kit') + `<button class="kit" data-tool="ruler" aria-label="Regla" title="Regla" aria-pressed="${prefs.ruler}">${I.ruler}</button></div>`;
+  const html = Object.keys(TOOLS).map(t => b(t, TOOLS[t].name, penSvg(t, esc(prefs.color[t] || '#fff')), 'pen')).join('') + b('lasso', 'Seleccionar', penSvg('lasso'), 'pen') + '<hr><div id="kits">' + b('fill', 'Cubo de relleno', bucketSvg(prefs.color.fill), 'kit') + b('text', 'Texto', I.text, 'kit') + b('photo', 'Añadir foto', I.photo, 'kit') + b('note', 'Añadir pósit', I.note, 'kit') + `<button class="kit" data-tool="ruler" aria-label="Regla" title="Regla" aria-pressed="${prefs.ruler}">${I.ruler}</button></div>`;
   if (drawTools.h !== html) $('tools').innerHTML = drawTools.h = html;
 }
-$('tools').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.tool === 'ruler') return toggleRuler(); b.dataset.tool === 'photo' ? $('file').click() : setTool(b.dataset.tool); };
+$('tools').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.tool === 'ruler') return toggleRuler(); if (b.dataset.tool === 'note') return addNote(); b.dataset.tool === 'photo' ? $('file').click() : setTool(b.dataset.tool); };
 function toggleRuler() { prefs.ruler = !prefs.ruler; savePrefs(); if (prefs.ruler && (!isDraw(prefs.tool) || prefs.tool === 'eraser')) setTool('pen'); drawTools(); drawRuler(); }
 function setAngle(v) { prefs.angle = clamp(Math.round(v) || 0, 0, 180); savePrefs(); drawRuler(); }
 function drawRuler() {
@@ -407,7 +466,9 @@ const slider = (min, max, val) => `<div class="size"><em><i></i></em><input type
 const fonts = val => `<div class="seg">${Object.entries(FONTS).map(([k, f]) => `<button data-font="${k}" style='font-family:${f.css}' aria-pressed="${k === val}">${f.name}</button>`).join('')}</div>`;
 function drawOpts() {
   const t = prefs.tool, o = $('opts'), its = editing ? [item(editing.id)] : picked(), it = its.length === 1 ? its[0] : null; let h;
-  if (t === 'eraser') h = slider(TOOLS.eraser.min, TOOLS.eraser.max, prefs.size.eraser) + '<button class="act" data-do="clear">' + (page().layers.length > 1 ? 'Vaciar capa' : 'Vaciar hoja') + '</button>';
+  const nt = note && noteOf(note);
+  if (nt) h = swatches(NOTES, nt.color) + `<button class="act" data-do="nfix">${nt.fixed ? 'Soltar' : 'Dejar fijo'}</button><button class="act" data-do="nedit">Escribir</button><button class="act" data-do="ndel">Eliminar</button>`;
+  else if (t === 'eraser') h = slider(TOOLS.eraser.min, TOOLS.eraser.max, prefs.size.eraser) + '<button class="act" data-do="clear">' + (page().layers.length > 1 ? 'Vaciar capa' : 'Vaciar hoja') + '</button>';
   else if (isDraw(t)) h = swatches(t === 'hl' ? HL : COLORS, prefs.color[t]) + slider(TOOLS[t].min, TOOLS[t].max, prefs.size[t]);
   else if (it && it.t === 't') h = swatches(COLORS, it.color) + slider(16, 120, it.size) + fonts(it.font) + (t === 'lasso' && !editing ? '<button class="act" data-do="edit">Editar</button><button class="act" data-do="dup">Duplicar</button><button class="act" data-do="del">Eliminar</button>' : '');
   else if (t === 'text') h = swatches(COLORS, prefs.color.text) + slider(16, 120, prefs.size.text) + fonts(prefs.font);
@@ -419,18 +480,22 @@ function drawOpts() {
   o.innerHTML = h; dot();
 }
 function dot() { const s = $('size'), i = $('opts').querySelector('em i'); if (!s) return; const d = clamp(s.value * (prefs.tool in TOOLS ? Math.max(view.z, .5) : .4), 2, 34); i.style.width = i.style.height = d + 'px'; }
-$('opts').addEventListener('pointerdown', e => { if (editing && e.target.closest('button')) e.preventDefault(); }); // no cerrar el teclado
+$('opts').addEventListener('pointerdown', e => { if ((editing || noteEdit) && e.target.closest('button')) e.preventDefault(); }); // no cerrar el teclado
 $('opts').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.color) setColor(d.color);
   if (d.font) { prefs.font = d.font; savePrefs(); styleText({ font: d.font }); drawOpts(); }
   if (d.do === 'clear') { const rest = page().items.filter(i => i.l !== page().active); if (rest.length < page().items.length) { setItems(rest); paint(); ui(); queueThumbs(); toast(page().layers.length > 1 ? 'Capa vaciada' : 'Hoja vaciada', 'Deshacer', () => travel(undo, redo)); } }
+  if (d.do === 'nfix') { closeNote(); setNote({ fixed: !noteOf(note).fixed }); }
+  if (d.do === 'nedit' && !noteEdit) editNote();
+  if (d.do === 'ndel') delNote();
   if (d.do === 'edit') openEdit(sels[0]);
   if (d.do === 'del') delSel();
   if (d.do === 'dup') { const all = Ink.itemsOf(page(), layer()), n = picked().map(i => ({ ...Pick.transform(Pick.carry(all, i), { dx: 24, dy: 24 }), id: uid() })); setItems([...page().items, ...n]); sels = n.map(i => i.id); paint('mine'); ui(); queueThumbs(); }
   if (d.do === 'turn') { const i = one(); setItems(patchItem(i.id, { r: (i.r + 1) % 4, w: i.h, h: i.w, x: i.x + (i.w - i.h) / 2, y: i.y + (i.h - i.w) / 2 })); paint('base'); ui(); queueThumbs(); }
 };
 function setColor(c, keep) {
+  if (note) { prefs.color.note = c; savePrefs(); setNote({ color: c }); if (!keep) drawOpts(); return; }
   if (sels.length && !editing) { recolor(c); if (!keep) drawOpts(); return; }
   prefs.color[isDraw(prefs.tool) || prefs.tool === 'fill' ? prefs.tool : 'text'] = c; savePrefs(); if (editing) styleText({ color: c }); drawTools(); if (!keep) drawOpts();
 }
@@ -455,7 +520,7 @@ function delSel() { if (!sels.length) return; setItems(page().items.filter(i => 
 /* ---------- Hojas ---------- */
 function goTo(i) { if (i < 0 || i >= pages.length) return; closeEdit(); const o = page().o; cur = i; sels = []; matchInk(); refresh(true); }
 function matchInk() { // tinta negra en pizarra oscura no se vería, ni blanca en papel
-  const dark = !!PAPERS[page().paper].dark; for (const k in prefs.color) if (k !== 'hl' && k !== 'fill' && prefs.color[k] === (dark ? BLACK : WHITE)) prefs.color[k] = dark ? WHITE : BLACK; savePrefs();
+  const dark = !!PAPERS[page().paper].dark; for (const k in prefs.color) if (k !== 'hl' && k !== 'fill' && k !== 'note' && prefs.color[k] === (dark ? BLACK : WHITE)) prefs.color[k] = dark ? WHITE : BLACK; savePrefs();
 }
 function addPage(o, bg, g) { closeEdit(); const n = [...pages]; n.splice(cur + 1, 0, { ...newPage(o, page()), bg, g }); commit(n, cur + 1); sels = []; refresh(true); }
 function delPage() { if (pages.length < 2) return; closeEdit(); commit(pages.filter((_, i) => i !== cur), Math.max(0, cur - (cur === pages.length - 1 ? 1 : 0))); sels = []; refresh(true); toast('Hoja eliminada', 'Deshacer', () => travel(undo, redo)); }
@@ -558,10 +623,10 @@ $('pdf').onclick = async () => {
 /* ---------- Teclado ---------- */
 addEventListener('keydown', e => {
   if (!board) return; const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range';
-  if (e.key === 'Escape') { if (editing) return closeEdit(); closePanels(true); sels = []; ui(); return; }
+  if (e.key === 'Escape') { if (editing || noteEdit) return closeEdit(); closePanels(true); sels = []; note = null; ui(); return; }
   if (typing) return; const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { e.preventDefault(); k === 'y' || e.shiftKey ? travel(redo, undo) : travel(undo, redo); }
-  else if ((k === 'delete' || k === 'backspace') && sels.length) delSel();
+  else if ((k === 'delete' || k === 'backspace') && (note || sels.length)) note ? delNote() : delSel();
   else if (k === 'pagedown') goTo(cur + 1); else if (k === 'pageup') goTo(cur - 1);
 });
 

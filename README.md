@@ -15,6 +15,6 @@ No hay nada que compilar: `python3 -m http.server` y abre http://localhost:8000.
 - `js/fill.js`: cubo de relleno.
 - `js/store.js`: guardado en el propio dispositivo (IndexedDB). Las pizarras nunca salen de él.
 - `js/pdf.js`: generador de PDF A4.
-- `js/app.js`: gestos, texto, fotos, hojas, capas, deshacer y pantalla de inicio.
+- `js/app.js`: gestos, texto, fotos, pósits (no salen en el PDF), hojas, capas, deshacer y pantalla de inicio.
 - `sw.js`: uso sin internet y actualizaciones. Si añades un archivo, apúntalo en `FILES`.
 - `fonts/`: Lexend, Caveat y Lora, con sus licencias.
