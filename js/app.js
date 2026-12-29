@@ -49,7 +49,7 @@ for (const t in TOOLS) prefs.size[t] ??= TOOLS[t].size;
 const savePrefs = () => { try { localStorage.setItem('pizarra:prefs', JSON.stringify(prefs)) } catch {} };
 
 let board = null, pages = [], cur = 0, sels = [], lifted = null, cutSel = null, note = null, noteEdit = null, editing = null, undo = [], redo = [], warned = false;
-const bitmaps = Ink.pics, saved = new Map(); // fotos listas para pintar; última versión guardada de cada hoja
+const bitmaps = Ink.pics; let saved = new Map(); // fotos listas para pintar; última versión guardada de cada hoja
 const page = () => pages[cur], item = id => page().items.find(i => i.id === id);
 const newPage = (o, like) => ({ id: uid(), layers: [{ id: 'c1', name: 'Capa 1' }], active: 'c1', o, bg: like ? like.bg : 'blank', paper: like ? like.paper : 'white', g: like ? like.g : prefs.g, items: [] });
 
@@ -67,12 +67,12 @@ let saveT, saving = Promise.resolve();
 const queueSave = () => { clearTimeout(saveT); saveT = setTimeout(flush, 400); };
 function flush() {
   clearTimeout(saveT); if (!board) return saving;
-  const b = { ...board, pageIds: pages.map(p => p.id), updated: Date.now() }, ps = pages, keep = new Set(b.pageIds);
+  const b = { ...board, pageIds: pages.map(p => p.id), updated: Date.now() }, ps = pages, keep = new Set(b.pageIds), done = saved; // done: con dos pizarras abiertas, cada una lleva la cuenta de lo suyo
   board = b;
   return saving = saving.then(async () => {
-    for (const p of ps) if (saved.get(p.id) !== p) { await Store.put('pages', p); saved.set(p.id, p); }
+    for (const p of ps) if (done.get(p.id) !== p) { await Store.put('pages', p); done.set(p.id, p); }
     await Store.put('boards', b);
-    for (const id of [...saved.keys()]) if (!keep.has(id)) { await Store.del('pages', id); saved.delete(id); }
+    for (const id of [...done.keys()]) if (!keep.has(id)) { await Store.del('pages', id); done.delete(id); }
   }).catch(() => { if (!warned) { warned = true; toast('No se ha podido guardar. Descarga el PDF para no perder nada.'); } });
 }
 addEventListener('pagehide', flush);
@@ -173,35 +173,60 @@ function fit() { if (fitTo(view, page(), stage)) applyView(); }
 // #stage es siempre la hoja en la que se trabaja; #other enseña la otra. Al pasar de una a otra se cambian de lado, así que en pantalla no se mueve nada.
 let other = null, shown = null, last = null; const ov = { x: 0, y: 0, z: 1, fitted: true }, hasPage = id => id && pages.some(p => p.id === id), numOf = id => pages.findIndex(p => p.id === id);
 const near = () => (pages[cur + 1] || pages[cur - 1] || {}).id || null;
+// guest: otra pizarra entera en la otra mitad, con sus hojas y su deshacer. Al tocarla, se intercambia con la activa.
+let guest = null; const otherPage = () => guest ? guest.pages[guest.cur] : pages[numOf(other)];
+function swapSide() { $('panes').classList.toggle('flip'); const v = { ...view }; Object.assign(view, ov); Object.assign(ov, v); }
+function swapBoard(quiet) {
+  if (document.activeElement === $('name')) $('name').blur(); closeEdit(); flush(); const g = guest; guest = { board, pages, cur, undo, redo, saved, shown, last }; ({ board, pages, cur, undo, redo, saved, shown, last } = g);
+  sels = []; cutSel = null; note = null; $('toast').hidden = true; $('name').value = board.name; swapSide(); matchInk(); if (!quiet) { refresh(); applyView(); }
+}
+const toOther = () => guest ? swapBoard() : goTo(numOf(other));
 function track() { // al cambiar de hoja: recuerda la anterior; dice si se ha pasado a la del otro lado
   const id = page().id; let flip = false; if (id !== shown) { last = shown; shown = id; }
-  if (other === id) { if (hasPage(last)) { other = last; $('panes').classList.toggle('flip'); const v = { ...view }; Object.assign(view, ov); Object.assign(ov, v); flip = true; } else other = near(); }
+  if (other === id) { if (hasPage(last)) { other = last; swapSide(); flip = true; } else other = near(); }
   else if (other && !hasPage(other)) { other = near(); ov.fitted = true; }
-  if (!other) $('panes').className = ''; return flip;
+  if (!other && !guest) $('panes').className = ''; return flip;
 }
 function drawOther() {
-  const on = !!other; $('panes').classList.toggle('two', on); $('other').hidden = !on;
-  $('splitBtn').setAttribute('aria-pressed', on); $('splitBtn').title = on ? 'Ver una sola hoja' : 'Ver dos hojas a la vez'; $('splitBtn').setAttribute('aria-label', $('splitBtn').title);
+  const on = !!(other || guest); $('panes').classList.toggle('two', on); $('other').hidden = !on;
+  $('splitBtn').setAttribute('aria-pressed', on); $('splitBtn').title = on ? 'Quitar la pantalla dividida' : 'Dividir la pantalla'; $('splitBtn').setAttribute('aria-label', $('splitBtn').title);
   const back = !on && last !== page().id && hasPage(last); $('swapBtn').hidden = !back; if (back) { $('swapBtn').innerHTML = I.swap + `<span>${numOf(last) + 1}</span>`; $('swapBtn').title = 'Volver a la hoja ' + (numOf(last) + 1); $('swapBtn').setAttribute('aria-label', $('swapBtn').title); }
   if (!on) { drawOther.p = null; $('oPic').width = 1; return; }
-  const p = pages[numOf(other)]; if (!p) return; if (ov.fitted) fitTo(ov, p, $('other')); const { w, h } = Ink.sizeOf(p), el = $('oPage'), k = Math.min(RES, Math.ceil(ov.z * devicePixelRatio * 4) / 4);
-  el.style.cssText = `width:${w}px;height:${h}px;transform:translate(${ov.x}px,${ov.y}px) scale(${ov.z});--inv:${1 / ov.z}`; $('other').dataset.v = numOf(other); $('oNum').textContent = 'Hoja ' + (numOf(other) + 1);
+  const p = otherPage(); if (!p) return; if (ov.fitted) fitTo(ov, p, $('other')); const { w, h } = Ink.sizeOf(p), el = $('oPage'), k = Math.min(RES, Math.ceil(ov.z * devicePixelRatio * 4) / 4);
+  el.style.cssText = `width:${w}px;height:${h}px;transform:translate(${ov.x}px,${ov.y}px) scale(${ov.z});--inv:${1 / ov.z}`; $('other').dataset.v = guest ? 'guest' : numOf(other); $('oNum').textContent = guest ? guest.board.name || 'Sin nombre' : 'Hoja ' + (numOf(other) + 1);
   if (drawOther.p === p && drawOther.k === k) return; drawOther.p = p; drawOther.k = k;
   const c = Ink.compose(p, k, bitmaps), o = $('oPic'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0);
   $('oNotes').replaceChildren(...(p.notes || []).map(n => { const e = noteShell(n); styleNote(e, n); return e; }));
 }
+function setSplit() { view.fitted = ov.fitted = true; $('panes').className = ''; ui(); fit(); drawOther(); drawThumbs(); }
+function twoPages() {
+  if (pages.length < 2) return toast('Hace falta otra hoja', 'Añadir', () => { if (board && !guest) { addPage(page().o, page().bg, page().g); twoPages(); } });
+  other = hasPage(last) && last !== page().id ? last : near(); setSplit();
+}
 $('splitBtn').onclick = () => {
-  closeEdit(); closePanels(); if (other) other = null; else if (pages.length < 2) return toast('Hace falta otra hoja', 'Añadir', () => { if (board) { addPage(page().o, page().bg, page().g); $('splitBtn').click(); } }); else other = hasPage(last) && last !== page().id ? last : near();
-  view.fitted = ov.fitted = true; $('panes').className = ''; ui(); fit(); drawOther(); drawThumbs();
+  closeEdit(); closePanels(); if (other || guest) { other = guest = null; return setSplit(); }
+  menu('Dividir la pantalla', [['Dos hojas de esta pizarra', twoPages], ['Esta y otra pizarra…', pickBoard]]);
 };
+async function pickBoard() { // las pizarras, colocadas en sus carpetas
+  const me = board.id; await flush(); const list = (await Store.all('boards')).filter(b => b.id !== me).sort((a, b) => b.updated - a.updated), its = []; if (!list.length) return toast('Todavía no hay otra pizarra. Créala desde el inicio');
+  const add = async (id, n) => {
+    for (const d of kidsOf(id)) { const at = its.length; its.push([d.name, null, 'dirT', n]); await add(d.id, n + 1); if (its.length === at + 1) its.pop(); }
+    for (const b of list) if (inDir(b, id)) { const p = await Store.get('pages', b.pageIds[0]); if (!p) continue; await loadAssets([p]); its.push([b.name || 'Sin nombre', () => openGuest(b.id), 'pic', n, thumb(p)]); }
+  };
+  await add('', 0); if (board && board.id === me && !guest && !other) menu('¿Qué pizarra abres al lado?', its);
+}
+async function openGuest(id) {
+  const me = board && board.id, g = await loadBoard(id); if (!g || !board || board.id !== me || guest) return;
+  other = null; guest = { ...g, cur: 0, undo: [], redo: [], saved: new Map(g.pages.map(p => [p.id, p])), shown: null, last: null }; setSplit();
+}
 $('swapBtn').onclick = () => { if (hasPage(last)) goTo(numOf(last)); };
 $('other').addEventListener('pointerdown', e => { // se puede escribir directamente: el mismo trazo cambia de hoja y sigue
   e.preventDefault(); if (e.button > 0 || e.pointerType !== 'pen' && (act || touches.size)) return; if (e.pointerType === 'touch' && !prefs.finger) return; // la mano apoyada no cambia de hoja, un toque sí
-  if (act) cancelAct(); const t = prefs.tool; goTo(numOf(other)); if (!isDraw(t) && t !== 'lasso') return;
+  if (act) cancelAct(); const t = prefs.tool; toOther(); if (!isDraw(t) && t !== 'lasso') return;
   const c = {}; for (const k of ['pointerId', 'pointerType', 'pressure', 'clientX', 'clientY', 'button', 'buttons', 'isPrimary', 'tiltX', 'tiltY', 'width', 'height']) c[k] = e[k];
   stage.dispatchEvent(new PointerEvent('pointerdown', { ...c, bubbles: true, cancelable: true })); if (act) act.enter = [e.clientX, e.clientY];
 });
-$('other').onclick = e => { if (e.pointerType === 'touch' && !prefs.finger && other && !act) goTo(numOf(other)); };
+$('other').onclick = e => { if (e.pointerType === 'touch' && !prefs.finger && !act) toOther(); };
 function zoomAt(cx, cy, f) { const z = clamp(view.z * f, .15, 5); f = z / view.z; view.x = cx - (cx - view.x) * f; view.y = cy - (cy - view.y) * f; view.z = z; view.fitted = false; applyView(); }
 const stageRo = new ResizeObserver(() => { if (!board || $('editor').hidden) return; view.fitted ? fit() : applyView(); drawOther(); drawThumbs(); }); stageRo.observe(stage); stageRo.observe($('other'));
 const local = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
@@ -670,10 +695,15 @@ function endCarry(a) {
   clearInterval(a.auto); if (a.ghost) a.ghost.remove(); a.ghost = null; $('strip').hidden = true; $('sideBtns').style.visibility = $('dockBtn').style.visibility = $('pager').style.visibility = $('cSel').style.visibility = $('frame').style.visibility = ''; document.querySelectorAll('.over').forEach(x => x.classList.remove('over'));
 }
 function pasteTo(a) { // lo soltado va a una capa nueva de la otra hoja, o a la capa elegida de esta
-  const { kind, v } = a.to, from = page(), half = a.to.el === $('other') && $('other').getBoundingClientRect(); let its = a.its; drop();
-  pages = withPage({ ...from, items: from.items.filter(x => !sels.includes(x.id)) }); let i = cur;
-  if (kind === 'page') i = +v; if (kind === 'new') { i = cur + 1; pages = [...pages]; pages.splice(i, 0, newPage(v, from)); }
-  const to = pages[i], { w, h } = Ink.sizeOf(to), b = Pick.union(its), same = i === cur, mx = half ? (a.at[0] - half.left - ov.x) / ov.z - a.x : 0, my = half ? (a.at[1] - half.top - ov.y) / ov.z - a.y : 0, // en pantalla dividida, justo donde se suelta
+  const { kind, v } = a.to, from = page(), half = a.to.el === $('other') && $('other').getBoundingClientRect(), far = half && guest, mx = half ? (a.at[0] - half.left - ov.x) / ov.z - a.x : 0, my = half ? (a.at[1] - half.top - ov.y) / ov.z - a.y : 0; // en pantalla dividida, justo donde se suelta
+  let its = a.its, before = a.before; drop();
+  if (far) { // a otra pizarra va una copia, con sus propias fotos: cada una se guarda y se borra por separado
+    ({ pages, cur } = a.before); const to = guest.board.id, ids = new Map(); its = its.map(x => { if (x.t !== 'i') return x; if (!ids.has(x.asset)) ids.set(x.asset, uid()); return { ...x, asset: ids.get(x.asset) }; });
+    for (const [o, n] of ids) { bitmaps.set(n, bitmaps.get(o)); Store.get('assets', o).then(q => q && Store.put('assets', { ...q, id: n, board: to })).catch(() => toast('La foto no se ha podido guardar en el dispositivo.')); }
+    swapBoard(true); before = snap();
+  } else pages = withPage({ ...from, items: from.items.filter(x => !sels.includes(x.id)) });
+  let i = cur; if (kind === 'page' && !far) i = +v; if (kind === 'new') { i = cur + 1; pages = [...pages]; pages.splice(i, 0, newPage(v, from)); }
+  const to = pages[i], { w, h } = Ink.sizeOf(to), b = Pick.union(its), same = !far && i === cur,
     dx = same ? 0 : clamp(b.x + mx, 0, Math.max(0, w - b.w)) - b.x, dy = same ? 0 : clamp(b.y + my, 0, Math.max(0, h - b.h)) - b.y;
   let layers = to.layers, l = kind === 'layer' ? v : null;
   if (kind === 'new') l = to.active; // la hoja recién creada ya trae su capa vacía
@@ -683,8 +713,8 @@ function pasteTo(a) { // lo soltado va a una capa nueva de la otra hoja, o a la 
   const dark = !!PAPERS[to.paper].dark, swap = dark !== !!PAPERS[from.paper].dark, doc = to.items.some(x => x.l === l && x.e);
   its = its.map(x => { const n = { ...Pick.transform(x, { dx, dy }), id: uid(), l }; if (doc && n.t === 'i') n.e = true; if (swap && n.color === (dark ? BLACK : WHITE)) n.color = dark ? WHITE : BLACK; return n; });
   pages = pages.map((p, k) => k === i ? { ...to, layers, active: l, items: [...to.items, ...its] } : p);
-  undo.push(a.before); if (undo.length > 100) undo.shift(); redo = []; cur = i; cutSel = null; sels = its.map(x => x.id); queueSave(); matchInk(); refresh(!same);
-  const name = layers.find(q => q.id === l).name; toast(same ? `Pegado en «${name}»` : `Pegado en la hoja ${i + 1}, en «${name}»`);
+  undo.push(before); if (undo.length > 100) undo.shift(); redo = []; cur = i; cutSel = null; sels = its.map(x => x.id); queueSave(); matchInk(); refresh(!same && !far); if (far) applyView();
+  const name = layers.find(q => q.id === l).name; toast(far ? `Copiado en «${board.name || 'Sin nombre'}»` : same ? `Pegado en «${name}»` : `Pegado en la hoja ${i + 1}, en «${name}»`);
 }
 
 /* ---------- Abrir PDF y Word ---------- */
@@ -869,13 +899,15 @@ addEventListener('keydown', e => {
 });
 
 /* ---------- Inicio ---------- */
-async function openBoard(id, at = 0) {
-  const b = await Store.get('boards', id); if (!b) return home();
+async function loadBoard(id) {
+  const b = await Store.get('boards', id); if (!b) return null;
   const ps = (await Promise.all(b.pageIds.map(i => Store.get('pages', i)))).filter(Boolean); if (!ps.length) ps.push(newPage('p')); ps.forEach((p, i) => ps[i] = withLayers(p));
-  await loadAssets(ps); await Ink.loadFonts();
-  saved.clear(); ps.forEach(p => saved.set(p.id, p));
-  board = b; shown = last = other = null; $('panes').className = ''; pages = ps; cur = clamp(at, 0, ps.length - 1); undo = []; redo = []; sels = [];
-  $('home').hidden = true; $('editor').hidden = false; $('name').value = b.name; drawRuler(); matchInk(); refresh(true);
+  await loadAssets(ps); await Ink.loadFonts(); return { board: b, pages: ps };
+}
+async function openBoard(id, at = 0) {
+  const g = await loadBoard(id); if (!g) return home(); const ps = g.pages;
+  saved = new Map(ps.map(p => [p.id, p])); board = g.board; shown = last = other = guest = null; $('panes').className = ''; pages = ps; cur = clamp(at, 0, ps.length - 1); undo = []; redo = []; sels = [];
+  $('home').hidden = true; $('editor').hidden = false; $('name').value = board.name; drawRuler(); matchInk(); refresh(true);
 }
 // Carpetas del inicio: un registro aparte con la lista en el orden elegido {id, name, up: carpeta que la contiene, pin}; cada pizarra guarda en folder la suya.
 let dirs = [], here = '';
@@ -884,7 +916,7 @@ const inDir = (b, id) => (dirOf(b.folder) ? b.folder : '') === id, kidsOf = id =
 const below = id => [id, ...dirs.filter(d => d.up === id).flatMap(d => below(d.id))], nameOf = id => id ? dirOf(id).name : 'Mis pizarras', many = (n, w) => n === 1 ? '1 ' + w : `${n} ${w}s`;
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 async function home() {
-  closeEdit(); closePanels(true); if (board) { await flush(); board = null; }
+  closeEdit(); closePanels(true); if (board) { await flush(); board = guest = null; }
   bitmaps.clear(); $('editor').hidden = true; $('home').hidden = false;
   const run = home.run = {}, list = (await Store.all('boards')).sort((a, b) => b.updated - a.updated), els = []; dirs = ((await Store.get('pages', 'folders')) || { list: [] }).list; if (here && !dirOf(here)) here = '';
   await Ink.loadFonts();
@@ -911,9 +943,9 @@ async function home() {
   if (!Store.persistent()) $('where').textContent = 'Este navegador no deja guardar: descarga el PDF antes de cerrar.';
 }
 function enter(id) { here = id; $('home').scrollTop = 0; return home(); }
-// Menú de opciones: [texto, función, clase, sangría]
+// Menú de opciones: [texto, función, clase, sangría, dibujo]
 function menu(title, acts) {
-  const d = $('menu'); d.replaceChildren(mk('h2', '', title), ...acts.filter(Boolean).map(([t, fn, cls, pad]) => { const b = mk('button', cls || '', t); if (pad) b.style.paddingLeft = 14 + pad * 20 + 'px'; b.disabled = !fn; b.onclick = () => { d.close(); fn(); }; return b; }), Object.assign(mk('button', 'no', 'Cancelar'), { onclick: () => d.close() })); d.showModal();
+  const d = $('menu'); d.replaceChildren(mk('h2', '', title), ...acts.filter(Boolean).map(([t, fn, cls, pad, pic]) => { const b = mk('button', cls || '', t); if (pic) b.prepend(pic); if (pad) b.style.paddingLeft = 14 + pad * 20 + 'px'; b.disabled = !fn; b.onclick = () => { d.close(); fn(); }; return b; }), Object.assign(mk('button', 'no', 'Cancelar'), { onclick: () => d.close() })); d.showModal();
 }
 function askName(title, value, ok, fn) {
   const d = $('menu'), f = mk('form'), i = mk('input'), b = mk('button', 'go', ok); i.value = value; i.maxLength = 60; i.setAttribute('aria-label', 'Nombre de la carpeta'); f.append(i, b);

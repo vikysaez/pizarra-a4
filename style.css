@@ -266,3 +266,6 @@ dialog::backdrop{background:#0008}#ask p{margin:0 0 18px}#ask div{display:flex;g
 #menu .dirc>*{display:block;width:auto;min-height:0;height:46px;padding:0;border-radius:12px;cursor:pointer;position:relative;overflow:hidden}
 #menu .dirc label{background:conic-gradient(red,#ff0,#0f0,#0ff,#00f,#f0f,red)}#menu .dirc input{position:absolute;inset:0;height:100%;opacity:0;padding:0}
 #menu .dirc [aria-pressed=true],#menu .dirc .on{outline:3px solid var(--ink);outline-offset:2px}
+#oNum{max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#menu .pic{display:flex;align-items:center;gap:14px}#menu .pic canvas{width:auto;height:auto;max-width:48px;max-height:48px;border:1px solid var(--line);border-radius:2px}
+#menu .dirT{opacity:1;font-weight:600;min-height:36px;cursor:default}
