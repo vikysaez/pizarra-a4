@@ -948,7 +948,12 @@ async function pdfOf(b, list, step = () => {}, edit) {
 }
 const ios = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 async function handOver(file) { // en iPad, la hoja de compartir permite guardar en Archivos; en los demás, descarga
-  if (ios && navigator.canShare && navigator.canShare({ files: [file] })) try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') throw { code: 'declined' }; }
+  if (ios && navigator.canShare && navigator.canShare({ files: [file] })) for (let k = 0; k < 2; k++) {
+    try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') throw { code: 'declined' }; if (k || e.name !== 'NotAllowedError') break; }
+    if (!await new Promise(ok => { // si tarda en prepararse, el iPad exige otro toque. Sin él acabaría en Descargas, con otro nombre
+      const d = $('menu'), no = () => ok(false); $('toast').hidden = true; if (d.open) d.close(); menu(`«${file.name}» está listo`, [['Guardar', () => {}, 'go']]); d.querySelector('.go').onclick = () => { d.removeEventListener('close', no); d.close(); ok(true); }; d.addEventListener('close', no, { once: true });
+    })) throw { code: 'declined' };
+  }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
 $('pdf').onclick = async () => {
@@ -1008,7 +1013,7 @@ async function writeFile(b, list, f, step) {
   if (writeFile.busy) throw { code: 'busy' }; writeFile.busy = true;
   try {
     const file = f.kind === 'copy' ? await copyOf(b, list) : await pdfOf(b, list, step, f.kind === 'edit');
-    if (f.handle) await writeTo(f.handle, file); else await handOver(file);
+    if (f.handle) await writeTo(f.handle, file); else await handOver(file.name === f.name ? file : new File([file], f.name, { type: file.type })); // siempre con el mismo nombre, aunque cambie el de la pizarra
     const o = openOf(b.id), g = files.get(b.id); await putFile(b.id, { ...(g && g.handle === f.handle && g.kind === f.kind ? g : f), dirty: !!o && o.pages !== list });
   } finally { writeFile.busy = false; }
 }
@@ -1017,7 +1022,7 @@ async function saveFile(f, first) {
   try {
     if (f.handle && !first && !await allowed(f.handle)) return toast('Sin permiso no se puede guardar en ese archivo');
     toast('Guardando…'); clearTimeout(toast.t); await writeFile(b, list, f, (i, n) => { if (n > 2) { toast(`Guardando hoja ${i} de ${n}…`); clearTimeout(toast.t); } });
-    if (!f.handle) toast(ios ? 'Listo. Para reemplazarlo, elige Guardar en Archivos y el mismo sitio' : `Descargado como «${f.name}»`, 'Opciones', () => fileMenu(b.id));
+    if (!f.handle) toast(ios ? `Entregado como «${f.name}»` : `Descargado como «${f.name}»`, 'Opciones', () => fileMenu(b.id));
     else if (putFile.lost) toast(`Guardado en «${f.name}», pero este navegador no recordará el sitio cuando cierres la app`);
     else toast(`Guardado en «${f.name}»`, first ? 'Que se guarde solo' : 'Opciones', () => first ? setAuto(b.id, true) : fileMenu(b.id));
   } catch (e) {
@@ -1038,7 +1043,7 @@ async function replaceFile() {
   if (!board || board.id !== b.id) return; const old = files.get(b.id), kind = await dataInPdf(f).catch(() => null) || old && old.kind === 'edit' ? 'edit' : 'pdf', name = handle.name || f.name;
   menu(`¿Reemplazar «${name}»?`, [['Reemplazar y guardar siempre ahí', () => { if (board && board.id === b.id) saveFile({ id: fileKey(b.id), kind, handle, name, auto: !!(old && old.auto), dirty: true }); }, 'go']]); $('menu').querySelector('h2').after(mk('p', 'hint', `Lo que haya ahora en ese archivo se cambia por la pizarra «${b.name || 'Sin nombre'}».`));
 }
-function chooseFile() { if (!board) return; menu('¿Qué quieres guardar?', [['PDF normal', () => pickFile('pdf')], ['PDF para seguir editando', () => pickFile('edit')], canOpen && ['Reemplazar un PDF que ya tengo', replaceFile]]); $('menu').querySelector('h2').after(mk('p', 'hint', canPick ? 'Elige el sitio una vez. Después, el disquete reemplaza siempre ese mismo archivo. El PDF para seguir editando lleva dentro la pizarra entera, también los pósits y las capas ocultas.' : 'Este navegador no deja que la app reemplace un archivo por su cuenta: te preguntará el sitio cada vez.')); }
+function chooseFile() { if (!board) return; menu('¿Qué quieres guardar?', [['PDF normal', () => pickFile('pdf')], ['PDF para seguir editando', () => pickFile('edit')], canOpen && ['Reemplazar un PDF que ya tengo', replaceFile]]); $('menu').querySelector('h2').after(mk('p', 'hint', canPick ? 'Elige el sitio una vez. Después, el disquete reemplaza siempre ese mismo archivo. El PDF para seguir editando lleva dentro la pizarra entera, también los pósits y las capas ocultas.' : ios ? 'El iPad no deja que una web reemplace archivos: te preguntará el sitio cada vez. Con un atajo de la app Atajos en el menú de compartir puedes guardarlo siempre en la misma carpeta.' : 'Este navegador no deja que la app reemplace un archivo por su cuenta: te preguntará el sitio cada vez.')); }
 function fileMenu(id) {
   const f = files.get(id); if (!f || !board || board.id !== id) return;
   menu(f.name, [f.handle && [f.auto ? 'Dejar de guardar solo' : 'Que se guarde solo', () => setAuto(id, !f.auto)], ['Cambiar el sitio o el formato', chooseFile], ['Olvidar este archivo', () => { files.delete(id); Store.del('pages', fileKey(id)); drawSave(); toast('El archivo sigue donde estaba, pero ya no se actualizará'); }]]);
