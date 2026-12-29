@@ -13,7 +13,7 @@ const Pick = (() => {
     else { const b = box(it); for (let i = 0; i <= 12; i++) for (let j = 0; j <= 12; j++) out.push([b.x + b.w * i / 12, b.y + b.h * j / 12]); }
     const res = it.clip ? out.filter(p => kept(it, p)) : out; seen.set(it, res); return res;
   }
-  const kept = (it, p) => !it.clip || it.clip.every(k => inside(p, [k.poly]) !== !!k.out); // ¿queda este punto tras los cortes?
+  const kept = (it, p) => !it.clip || it.clip.every(k => inside(p, k.paths || [k.poly]) !== !!k.out); // ¿queda este punto tras los cortes?
   function polyBox(P) { let a = 1e9, b = 1e9, c = -1e9, d = -1e9; for (let i = 0; i < P.length; i += 2) { a = Math.min(a, P[i]); c = Math.max(c, P[i]); b = Math.min(b, P[i + 1]); d = Math.max(d, P[i + 1]); } return { x: a, y: b, w: c - a, h: d - b }; }
   function overlap(a, b) { const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y); return { x, y, w: Math.max(1, Math.min(a.x + a.w, b.x + b.w) - x), h: Math.max(1, Math.min(a.y + a.h, b.y + b.h) - y) }; }
   const boxes = new WeakMap();
@@ -86,7 +86,7 @@ const Pick = (() => {
   function turn(it) { // cuarto de vuelta de una foto, con sus cortes
     const cx = it.x + it.w / 2, cy = it.y + it.h / 2, n = { ...it, r: ((it.r || 0) + 1) % 4, w: it.h, h: it.w, x: cx - it.h / 2, y: cy - it.w / 2 };
     const rot = (P, k) => { const o = [...P]; for (let i = 0; i < P.length; i += k) { o[i] = cx - (P[i + 1] - cy); o[i + 1] = cy + (P[i] - cx); } return o; };
-    if (it.cut) n.cut = it.cut.map(c => ({ ...c, pts: rot(c.pts, 3) })); if (it.clip) n.clip = it.clip.map(k => ({ ...k, poly: rot(k.poly, 2) })); return n;
+    if (it.cut) n.cut = it.cut.map(c => ({ ...c, pts: rot(c.pts, 3) })); if (it.clip) n.clip = it.clip.map(k => (k.paths ? { ...k, paths: k.paths.map(P => rot(P, 2)) } : { ...k, poly: rot(k.poly, 2) })); return n;
   }
 
   // x' = ox + (x - ox) * f + dx
@@ -95,7 +95,7 @@ const Pick = (() => {
     const S = s => ({ ...s, size: s.size * f, pts: s.pts.map((v, i) => i % 3 === 0 ? r(X(v)) : i % 3 === 1 ? r(Y(v)) : v) });
     const flat = P => P.map((v, i) => r(i % 2 ? Y(v) : X(v)));
     const n = it.t === 't' ? { ...it, x: X(it.x), y: Y(it.y), w: it.w * f, size: it.size * f } : it.t === 'i' ? { ...it, x: X(it.x), y: Y(it.y), w: it.w * f, h: it.h * f } : it.t === 's' ? S(it) : { ...it, paths: it.paths.map(flat) };
-    if (it.cut) n.cut = it.cut.map(S); if (it.clip) n.clip = it.clip.map(k => ({ ...k, poly: flat(k.poly) })); return n;
+    if (it.cut) n.cut = it.cut.map(S); if (it.clip) n.clip = it.clip.map(k => (k.paths ? { ...k, paths: k.paths.map(flat) } : { ...k, poly: flat(k.poly) })); return n;
   }
   return { meet, box, union, overlap, polyBox, within, halves, turn, byPath, at, carry, transform, inBox };
 })();

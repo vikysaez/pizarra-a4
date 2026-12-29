@@ -104,7 +104,7 @@ const Ink = (() => {
     scratch ||= document.createElement('canvas').getContext('2d'); // lleva trozos borrados: se recorta aparte
     scratch.canvas.width = c.canvas.width; scratch.canvas.height = c.canvas.height; scratch.setTransform(c.getTransform()); draw(scratch, it);
     for (const e of it.cut || []) strokeOn(scratch, { ...e, tool: 'eraser' });
-    for (const k of it.clip || []) { scratch.globalCompositeOperation = k.out ? 'destination-out' : 'destination-in'; fillOn(scratch, { color: '#000', paths: [k.poly] }); } // cortado con el boli de seleccionar
+    for (const k of it.clip || []) { scratch.globalCompositeOperation = k.out ? 'destination-out' : 'destination-in'; fillOn(scratch, { color: '#000', paths: k.paths || [k.poly] }); } // cortado con el boli de seleccionar o con el cubo de borrar
     c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(scratch.canvas, 0, 0); c.restore();
   }
   const photoOn = (c, it) => photo(c, it, pics.get(it.asset));
@@ -161,7 +161,7 @@ const Ink = (() => {
   const layersOf = page => page.layers || [{ id: null }];
   const itemsOf = (page, layer) => page.items.filter(i => layer.id === null || i.l === layer.id);
 
-  function drawPhotos(ctx, page, items, bitmaps) { const { w, h } = sizeOf(page); ctx.clearRect(0, 0, w, h); for (const it of items) if (it.t === 'i' && !it.e) photo(ctx, it, bitmaps.get(it.asset)); }
+  function drawPhotos(ctx, page, items, bitmaps) { const { w, h } = sizeOf(page); ctx.clearRect(0, 0, w, h); for (const it of items) if (it.t === 'i' && !it.e) drawOn(ctx, it); }
   const isInk = i => i.t === 's' || i.t === 'f' || i.t === 'i' && i.e;
   function drawInk(K, page, items) {
     const { w, h } = sizeOf(page); for (const k of ['fill', 'hl', 'ink']) K[k].clearRect(0, 0, w, h);
@@ -183,7 +183,7 @@ const Ink = (() => {
     const { w, h } = sizeOf(page), b = hlBlend(page); let K, mask;
     for (const layer of layers) {
       if (layer.hidden) continue; const items = itemsOf(page, layer); if (!items.length) continue;
-      for (const it of items) if (it.t === 'i' && !it.e) photo(out, it, bitmaps.get(it.asset));
+      for (const it of items) if (it.t === 'i' && !it.e) drawOn(out, it);
       if (items.some(isInk)) {
         K ||= { fill: sheet(page, out.canvas), hl: sheet(page, out.canvas), ink: sheet(page, out.canvas) }; drawInk(K, page, items);
         out.drawImage(K.fill.canvas, 0, 0, w, h); let src = K.hl.canvas;
@@ -208,5 +208,5 @@ const Ink = (() => {
   }
   const loadFonts = () => Promise.all(Object.values(FONTS).map(f => document.fonts.load('20px ' + f.css, 'Aáñ'))).catch(() => {});
 
-  return { pics, MM, GRID, sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, paper, layersOf, itemsOf, drawPhotos, drawInk, drawText, hlBlend, stroke, fillOn, flatten, compose, loadFonts };
+  return { pics, MM, GRID, sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, paper, layersOf, itemsOf, drawPhotos, drawInk, drawText, hlBlend, stroke, drawOn, fillOn, flatten, compose, loadFonts };
 })();

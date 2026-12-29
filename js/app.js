@@ -626,7 +626,7 @@ function drawOpts() {
   else if (isDraw(t)) h = swatches(t === 'hl' ? HL : COLORS, prefs.color[t]) + slider(TOOLS[t].min, TOOLS[t].max, prefs.size[t]);
   else if (it && it.t === 't' && !it.clip && !pend()) h = swatches(COLORS, it.color) + slider(16, 120, it.size) + fonts(it.font) + (t === 'lasso' && !editing ? '<button class="act" data-do="edit">Editar</button>' + SELACT : '');
   else if (t === 'text') h = swatches(COLORS, prefs.color.text) + slider(16, 120, prefs.size.text) + fonts(prefs.font);
-  else if (t === 'fill') h = `<div class="seg"><button data-do="pour" aria-pressed="${!prefs.unfill}">Rellenar</button><button data-do="unpour" aria-pressed="${prefs.unfill}">Borrar</button></div>` + (prefs.unfill ? '<p>Toca un relleno para quitarlo. Las líneas se quedan.</p>' : swatches(FILLS, prefs.color.fill));
+  else if (t === 'fill') h = `<div class="seg"><button data-do="pour" aria-pressed="${!prefs.unfill}">Rellenar</button><button data-do="unpour" aria-pressed="${prefs.unfill}">Borrar</button></div>` + (prefs.unfill ? '<p>Toca un color y se borra toda la mancha unida a ese punto, también en fotos y documentos.</p>' : swatches(FILLS, prefs.color.fill));
   else if (its.length) {
     const col = its.filter(i => i.color), all = col.length && col.every(i => i.color === col[0].color) ? col[0].color : '';
     h = (col.length ? swatches(col.every(i => i.tool === 'hl') ? HL : col.every(i => i.t === 'f') ? FILLS : COLORS, all) : '') + (it && it.t === 'i' && !pend() ? '<button class="act" data-do="turn">Girar</button>' : '') + SELACT;
@@ -663,27 +663,47 @@ function recolor(c) { // elegir en la rueda de color manda muchos cambios seguid
 const FS = 1.5; // píxeles por unidad con los que trabaja el cubo
 function zone(x, y) {
   const p = { ...page(), bg: 'blank', items: page().items.filter(i => i.t !== 't' && i.tool !== 'hl') }, c = Ink.compose(p, FS, bitmaps);
-  return Bucket.region(c.getContext('2d').getImageData(0, 0, c.width, c.height), FS, x, y);
+  return Bucket.region(c.getContext('2d').getImageData(0, 0, c.width, c.height), FS, x, y, onPhoto(p, x, y));
 }
-function without(items, l, paths, x, y, clip) { // rellenos de la capa sin esa zona. Sin clip, solo quita los que quedan tapados enteros
+const onPhoto = (p, x, y) => { for (const l of [...p.layers].reverse()) if (!l.hidden) { const f = Pick.at(Ink.itemsOf(p, l).filter(i => i.t !== 't' && i.tool !== 'hl'), x, y, 0); if (f) return f.t === 'i'; } return false; };
+function without(items, l, paths, x, y) { // la capa sin los rellenos que quedan tapados enteros por esa zona
   const { w, h } = Ink.sizeOf(page()), c = document.createElement('canvas'); c.width = Math.round(w * FS); c.height = Math.round(h * FS);
   const g = c.getContext('2d', { willReadFrequently: true }); g.scale(FS, FS);
   return items.flatMap(i => {
     if (i.t !== 'f' || i.l !== l || !Pick.at([i], x, y, 0)) return [i];
     g.clearRect(0, 0, w, h); Ink.fillOn(g, i); g.globalCompositeOperation = 'destination-out'; Ink.fillOn(g, { color: '#000', paths }); g.globalCompositeOperation = 'source-over';
-    const left = Bucket.rest(g.getImageData(0, 0, c.width, c.height), FS); return !left ? [] : [clip ? { ...i, paths: left } : i];
+    const left = Bucket.rest(g.getImageData(0, 0, c.width, c.height), FS); return left ? [i] : [];
   });
 }
-function unpour(x, y) { // quita el color de la zona tocada; las líneas se quedan
-  const top = inLayers(its => Pick.at(its.filter(i => i.t === 'f'), x, y, 0)), paths = top && zone(x, y);
-  if (!paths) return toast('Ahí no hay ningún relleno.');
-  if (top.l !== page().active) activate(top.l);
-  setItems(without(page().items, top.l, paths, x, y, true));
-  paint('ink'); ui(); queueThumbs();
+// Cubo de borrar: va por colores, no por objetos. Quita la mancha del color tocado, y lo que tenga unido, en la capa donde está.
+function unpour(x, y) {
+  const p = page(), { w, h } = Ink.sizeOf(p), W = Math.round(w * FS), H = Math.round(h * FS), c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
+  const shot = (l, its) => { c.width = W; c.height = H; g.scale(FS, FS); Ink.flatten(g, { ...p, items: its.map(i => i.tool === 'pencil' ? { ...i, tool: 'pen' } : i) }, [l], bitmaps); return g.getImageData(0, 0, W, H); }; // el grano del lápiz cuenta como color seguido
+  const cx = Math.floor(x * FS), cy = Math.floor(y * FS), R = Math.ceil(Math.min(reach(), 8) * FS), spots = []; for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) if (i * i + j * j <= R * R && cx + i >= 0 && cy + j >= 0 && cx + i < W && cy + j < H) spots.push([i * i + j * j, cx + i, cy + j]); spots.sort((a, b) => a[0] - b[0]);
+  const rubber = i => i.t === 's' && i.tool === 'eraser', kinds = [i => i.t === 't', i => i.t === 's' && i.tool !== 'hl', i => i.tool === 'hl', i => i.t === 'f' || i.t === 'i'];
+  let hit = null; // lo pintado más cerca del dedo; a la misma distancia, lo de más arriba
+  for (const l of [...p.layers].reverse()) if (!l.hidden) { const its = Ink.itemsOf(p, l); kinds.forEach((is, k) => {
+    if (!its.some(i => is(i) && !rubber(i))) return; const img = shot(l, its.filter(i => is(i) || rubber(i))), at = spots.find(q => (!hit || q[0] < hit.at[0]) && img.data[(q[2] * W + q[1]) * 4 + 3] > 100); if (at) hit = { l, its, k, at, img };
+  }); }
+  if (!hit) return toast('Ahí no hay nada que borrar.');
+  const { l, its, k, at, img } = hit, mix = k === 1 || k === 3, mine = i => !rubber(i) && (mix ? kinds[1](i) || kinds[3](i) : kinds[k](i)), X = at[1], Y = at[2];
+  const imgs = mix ? [shot(l, its.filter(i => mine(i) || rubber(i))), ...(its.some(i => kinds[1](i) && !rubber(i)) ? [k === 1 ? img : shot(l, its.filter(i => kinds[1](i)))] : [])] : [img];
+  const top = k === 3 && Pick.at(its.filter(kinds[3]), (X + .5) / FS, (Y + .5) / FS, 0), z = Bucket.blob(imgs, X, Y, top && top.t === 'i'); if (!z) return;
+  const cut = new Map();
+  for (const i of its) if (mine(i)) {
+    const b = Pick.box(i), x0 = Math.max(0, Math.floor(b.x * FS) - 4), y0 = Math.max(0, Math.floor(b.y * FS) - 4), x1 = Math.min(W, Math.ceil((b.x + b.w) * FS) + 4), y1 = Math.min(H, Math.ceil((b.y + b.h) * FS) + 4);
+    if (x1 <= x0 || y1 <= y0 || x0 >= z.box[2] || x1 <= z.box[0] || y0 >= z.box[3] || y1 <= z.box[1]) continue;
+    c.width = x1 - x0; c.height = y1 - y0; g.setTransform(FS, 0, 0, FS, -x0, -y0); const q = i.t === 't' ? i : Pick.carry(its, i); Ink.drawOn(g, q.tool === 'pencil' ? { ...q, tool: 'pen' } : q);
+    const r = Bucket.bite(z, g.getImageData(0, 0, c.width, c.height), x0, y0, FS, i.t === 'i' ? 1 : 2, i.t === 'f' ? 5 : i.t === 'i' ? 2 : 0); if (r) cut.set(i, r.all ? null : { ...i, clip: [...(i.clip || []), { paths: r.paths, out: true }] });
+  }
+  if (!cut.size) return toast('Ahí no hay nada que borrar.');
+  if (l.id !== p.active) activate(l.id);
+  setItems(page().items.flatMap(i => cut.has(i) ? cut.get(i) || [] : [i])); paint(); ui(); queueThumbs();
 }
 function pour(x, y) {
   const { w, h } = Ink.sizeOf(page()); if (x < 0 || y < 0 || x >= w || y >= h) return;
   const paths = zone(x, y); if (!paths) return;
+  const L = page().layers, up = L.findLast(l => !l.hidden && Pick.at(Ink.itemsOf(page(), l).filter(i => i.t !== 't' && i.tool !== 'hl'), x, y, 0)); if (up && L.indexOf(up) > layerAt()) activate(up.id); // si no, quedaría tapado
   setItems([...without(page().items, page().active, paths, x, y), { id: uid(), l: page().active, t: 'f', color: prefs.color.fill, paths }]); paint('ink'); ui(); queueThumbs();
 }
 $('opts').addEventListener('input', e => {
