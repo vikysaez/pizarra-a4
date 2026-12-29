@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Pizarra A4",
+  "short_name": "Pizarra",
+  "description": "Pizarra para dibujar y escribir en hojas A4, con descarga en PDF.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#2b6350",
+  "theme_color": "#2b6350",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

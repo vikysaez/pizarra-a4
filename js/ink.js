@@ -1,0 +1,169 @@
+// Dibujo de las hojas. Todo se mide en unidades de página: un A4 a 96 ppp (794 x 1123).
+// Capas, de abajo arriba: papel y fotos, subrayador, tinta, texto.
+const Ink = (() => {
+  const A4 = [794, 1123];
+  const sizeOf = p => p.o === 'l' ? { w: A4[1], h: A4[0] } : { w: A4[0], h: A4[1] };
+
+  const PAPERS = {
+    white: { name: 'Blanco', bg: '#ffffff', line: '#c3d3e2' },
+    cream: { name: 'Crema', bg: '#fdf4dc', line: '#dccfa8' },
+    green: { name: 'Pizarra verde', bg: '#23513f', line: '#55826f', dark: true },
+    black: { name: 'Pizarra negra', bg: '#24272b', line: '#5f656d', dark: true }
+  };
+  const FONTS = {
+    normal: { name: 'Normal', css: 'Lexend, system-ui, sans-serif' },
+    hand: { name: 'A mano', css: 'Caveat, "Segoe Print", cursive' },
+    serif: { name: 'Libro', css: 'Lora, Georgia, serif' }
+  };
+  const TOOLS = {
+    pen: { name: 'Boli', min: 1, max: 10, size: 2.5 },
+    brush: { name: 'Pincel', min: 4, max: 60, size: 16 },
+    marker: { name: 'Rotulador', min: 4, max: 40, size: 10 },
+    pencil: { name: 'Lápiz', min: 1, max: 16, size: 4 },
+    hl: { name: 'Subrayador', min: 10, max: 60, size: 26 },
+    eraser: { name: 'Goma', min: 8, max: 120, size: 36 }
+  };
+
+  // Grano del lápiz: una trama fija por color, para que repintar dé siempre el mismo trazo.
+  const grains = {};
+  function grain(ctx, color) {
+    if (!grains[color]) {
+      const c = document.createElement('canvas'); c.width = c.height = 128;
+      const g = c.getContext('2d'); g.fillStyle = color;
+      let s = 7;
+      for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) {
+        s = (s * 1103515245 + 12345) & 0x7fffffff;
+        if ((s >> 16) % 100 < 58) g.fillRect(x, y, 1, 1);
+      }
+      grains[color] = c;
+    }
+    const p = ctx.createPattern(grains[color], 'repeat');
+    p.setTransform(new DOMMatrix().scale(.55));
+    return p;
+  }
+
+  function widthAt(s, p) {
+    if (s.tool === 'pen') return s.size * (.8 + .4 * p);
+    if (s.tool === 'brush') return Math.max(.6, s.size * (.08 + 1.35 * p * p + .3 * p));
+    if (s.tool === 'pencil') return s.size * (.6 + .8 * p);
+    return s.size;
+  }
+
+  // Pinta el tramo i. Se usa igual al dibujar en directo y al repintar.
+  // s.pts = [x, y, presión, x, y, presión, ...]
+  function segment(ctx, s, i, last) {
+    const P = s.pts, at = k => { k = Math.max(0, k) * 3; return [P[k], P[k + 1], P[k + 2]]; };
+    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+    const c = at(i - 1), b = at(i);
+    const from = i < 2 ? c : mid(at(i - 2), c), to = last ? b : mid(c, b);
+    ctx.save();
+    if (s.tool === 'eraser') ctx.globalCompositeOperation = 'destination-out';
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.strokeStyle = ctx.fillStyle = s.tool === 'pencil' ? grain(ctx, s.color) : s.tool === 'eraser' ? '#000' : s.color;
+    const len = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    const n = Math.max(1, Math.min(40, Math.ceil(len / 2.5)));
+    let q = from;
+    for (let k = 1; k <= n; k++) {
+      const t = k / n, u = 1 - t;
+      const r = [0, 1, 2].map(d => u * u * from[d] + 2 * u * t * c[d] + t * t * to[d]);
+      if (s.tool === 'hl') {
+        const nx = s.size * .13, ny = -s.size * .5; // punta biselada
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(q[0] - nx, q[1] - ny); ctx.lineTo(q[0] + nx, q[1] + ny);
+        ctx.lineTo(r[0] + nx, r[1] + ny); ctx.lineTo(r[0] - nx, r[1] - ny);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else {
+        ctx.lineWidth = widthAt(s, r[2]);
+        ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(r[0] + (r[0] === q[0] && r[1] === q[1] ? .01 : 0), r[1]); ctx.stroke();
+      }
+      q = r;
+    }
+    ctx.restore();
+  }
+  // El subrayador va a su capa; la goma borra en las dos.
+  const targets = (s, hl, ink) => s.tool === 'hl' ? [hl] : s.tool === 'eraser' ? [hl, ink] : [ink];
+  function stroke(s, hl, ink) {
+    const n = s.pts.length / 3;
+    for (const c of targets(s, hl, ink)) {
+      if (n === 1) segment(c, s, 0, true);
+      for (let i = 1; i < n; i++) segment(c, s, i, false);
+      if (n > 1) segment(c, s, n - 1, true);
+    }
+  }
+
+  function paper(ctx, page) {
+    const { w, h } = sizeOf(page), P = PAPERS[page.paper] || PAPERS.white, g = 30;
+    ctx.fillStyle = P.bg; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = ctx.fillStyle = P.line; ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (page.bg === 'lines' || page.bg === 'grid') for (let y = g * 2; y < h - 10; y += g) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+    if (page.bg === 'grid') { ctx.moveTo(0, g); ctx.lineTo(w, g); for (let x = g; x < w; x += g) { ctx.moveTo(x, 0); ctx.lineTo(x, h); } }
+    ctx.stroke();
+    if (page.bg === 'dots') for (let y = g; y < h; y += g) for (let x = g; x < w; x += g) { ctx.beginPath(); ctx.arc(x, y, 1.6, 0, 7); ctx.fill(); }
+  }
+
+  function photo(ctx, it, bmp) {
+    if (!bmp) return;
+    const odd = (it.r || 0) % 2, w = odd ? it.h : it.w, h = odd ? it.w : it.h;
+    ctx.save();
+    ctx.translate(it.x + it.w / 2, it.y + it.h / 2); ctx.rotate((it.r || 0) * Math.PI / 2);
+    ctx.drawImage(bmp, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  }
+
+  const LH = 1.3;
+  const mctx = document.createElement('canvas').getContext('2d');
+  const fontOf = it => `${it.size}px ${(FONTS[it.font] || FONTS.normal).css}`;
+  function textBox(it) {
+    mctx.font = fontOf(it);
+    const lines = [];
+    for (const para of it.text.split('\n')) {
+      let line = '';
+      for (let word of para.split(/(?<=\s)/)) {
+        if (line && mctx.measureText((line + word).trimEnd()).width > it.w) { lines.push(line); line = ''; }
+        while (word.length > 1 && mctx.measureText(word.trimEnd()).width > it.w) { // palabra más ancha que la caja
+          let k = 1; while (k < word.length && mctx.measureText(word.slice(0, k + 1)).width <= it.w) k++;
+          lines.push(word.slice(0, k)); word = word.slice(k);
+        }
+        line += word;
+      }
+      lines.push(line);
+    }
+    return { lines, h: lines.length * it.size * LH };
+  }
+  function text(ctx, it) {
+    const { lines } = textBox(it), lh = it.size * LH;
+    ctx.font = fontOf(it); ctx.fillStyle = it.color; ctx.textBaseline = 'alphabetic';
+    const m = ctx.measureText('Mg'), A = m.fontBoundingBoxAscent, D = m.fontBoundingBoxDescent;
+    lines.forEach((l, i) => ctx.fillText(l, it.x, it.y + i * lh + (lh - A - D) / 2 + A));
+  }
+
+  // layers = {base, hl, ink, text}: contextos 2D ya escalados a unidades de página
+  function drawBase(ctx, page, bitmaps) { paper(ctx, page); for (const it of page.items) if (it.t === 'i') photo(ctx, it, bitmaps.get(it.asset)); }
+  function drawInk(hl, ink, page) {
+    const { w, h } = sizeOf(page); hl.clearRect(0, 0, w, h); ink.clearRect(0, 0, w, h);
+    for (const it of page.items) if (it.t === 's') stroke(it, hl, ink);
+  }
+  function drawText(ctx, page, skip) {
+    const { w, h } = sizeOf(page); ctx.clearRect(0, 0, w, h);
+    for (const it of page.items) if (it.t === 't' && it.id !== skip) text(ctx, it);
+  }
+  const hlBlend = page => (PAPERS[page.paper] || {}).dark ? { op: 'source-over', alpha: .45 } : { op: 'multiply', alpha: 1 };
+
+  // Hoja completa en un solo lienzo: miniaturas y PDF.
+  function compose(page, scale, bitmaps) {
+    const { w, h } = sizeOf(page);
+    const mk = () => { const c = document.createElement('canvas'); c.width = Math.round(w * scale); c.height = Math.round(h * scale); const x = c.getContext('2d'); x.scale(c.width / w, c.height / h); return x; };
+    const out = mk(), hl = mk(), ink = mk(), b = hlBlend(page);
+    drawBase(out, page, bitmaps); drawInk(hl, ink, page);
+    out.globalCompositeOperation = b.op; out.globalAlpha = b.alpha; out.drawImage(hl.canvas, 0, 0, w, h);
+    out.globalCompositeOperation = 'source-over'; out.globalAlpha = 1; out.drawImage(ink.canvas, 0, 0, w, h);
+    for (const it of page.items) if (it.t === 't') text(out, it);
+    hl.canvas.width = ink.canvas.width = 0; // iOS libera antes la memoria así
+    return out.canvas;
+  }
+  const loadFonts = () => Promise.all(Object.values(FONTS).map(f => document.fonts.load('20px ' + f.css, 'Aáñ'))).catch(() => {});
+
+  return { sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, drawBase, drawInk, drawText, hlBlend, compose, loadFonts };
+})();
