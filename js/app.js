@@ -37,7 +37,7 @@ const BLACK = '#17191c', WHITE = '#ffffff';
 const COLORS = [[BLACK, 'Negro'], [WHITE, 'Blanco'], ['#1f56d8', 'Azul'], ['#e0302b', 'Rojo'], ['#1d9a4b', 'Verde'], ['#f08a12', 'Naranja'], ['#8a3fd1', 'Morado']];
 const HL = [['#ffe94a', 'Amarillo'], ['#a5f27c', 'Verde'], ['#8fe3ff', 'Celeste'], ['#ffb0d6', 'Rosa'], ['#ffc37a', 'Naranja'], ['#d3b8ff', 'Lila']];
 const FILLS = [['#ffd84a', 'Amarillo'], ['#ff9db0', 'Rosa'], ['#8fd3f4', 'Celeste'], ['#9bdc8a', 'Verde claro'], ['#ffb066', 'Naranja'], ['#e0302b', 'Rojo'], ['#1f56d8', 'Azul'], [WHITE, 'Blanco']];
-const prefs = Object.assign({ tool: 'pen', finger: true, shapes: true, ruler: false, angle: 0, g: Ink.GRID, color: { pen: BLACK, brush: '#1f56d8', marker: '#e0302b', pencil: BLACK, hl: HL[0][0], text: BLACK, fill: '#ffd84a' }, size: { text: 28 }, font: 'normal' },
+const prefs = Object.assign({ tool: 'pen', finger: true, shapes: true, unfill: false, ruler: false, angle: 0, g: Ink.GRID, color: { pen: BLACK, brush: '#1f56d8', marker: '#e0302b', pencil: BLACK, hl: HL[0][0], text: BLACK, fill: '#ffd84a' }, size: { text: 28 }, font: 'normal' },
   (() => { try { return JSON.parse(localStorage.getItem('pizarra:prefs')) } catch { return null } })());
 prefs.color.note ??= '#ffe66b'; prefs.color.fill ??= '#ffd84a'; if (prefs.tool === 'move') prefs.tool = 'lasso'; // ajustes de versiones anteriores
 for (const t in TOOLS) prefs.size[t] ??= TOOLS[t].size;
@@ -306,7 +306,7 @@ function up(e) {
     setItems([...page().items, s]); ui(); queueThumbs();
   } else if (a.k === 'tap') {
     const p = local(e); if (Math.hypot(p[0] - a.p[0], p[1] - a.p[1]) > 12) return;
-    if (prefs.tool === 'fill') return pour(a.x, a.y);
+    if (prefs.tool === 'fill') return prefs.unfill ? unpour(a.x, a.y) : pour(a.x, a.y);
     const f = inLayers(its => Pick.at(its.filter(i => i.t === 't'), a.x, a.y, reach()));
     if (f) { if (f.l !== page().active) activate(f.l); openEdit(f.id); } else if (!a.was) newText(a.x, a.y);
   } else if (a.k === 'gmove' || a.k === 'gsize') {
@@ -449,7 +449,7 @@ function drawFrame() {
 function setTool(t) { closeEdit(); note = null; prefs.tool = t; if (t !== 'lasso') sels = []; savePrefs(); ui(); }
 function drawTools() {
   const b = (t, name, html, cls) => `<button class="${cls}" data-tool="${t}" aria-label="${name}" title="${name}" aria-pressed="${prefs.tool === t}">${html}</button>`;
-  const html = Object.keys(TOOLS).map(t => b(t, TOOLS[t].name, penSvg(t, esc(prefs.color[t] || '#fff')), 'pen')).join('') + b('lasso', 'Seleccionar', penSvg('lasso'), 'pen') + '<hr><div id="kits">' + b('fill', 'Cubo de relleno', bucketSvg(prefs.color.fill), 'kit') + b('text', 'Texto', I.text, 'kit') + b('photo', 'Añadir foto', I.photo, 'kit') + b('note', 'Añadir pósit', I.note, 'kit') + `<button class="kit" data-tool="ruler" aria-label="Regla" title="Regla" aria-pressed="${prefs.ruler}">${I.ruler}</button></div>`;
+  const html = Object.keys(TOOLS).map(t => b(t, TOOLS[t].name, penSvg(t, esc(prefs.color[t] || '#fff')), 'pen')).join('') + b('lasso', 'Seleccionar', penSvg('lasso'), 'pen') + '<hr><div id="kits">' + b('fill', 'Cubo de relleno', bucketSvg(prefs.unfill ? 'none' : prefs.color.fill), 'kit') + b('text', 'Texto', I.text, 'kit') + b('photo', 'Añadir foto', I.photo, 'kit') + b('note', 'Añadir pósit', I.note, 'kit') + `<button class="kit" data-tool="ruler" aria-label="Regla" title="Regla" aria-pressed="${prefs.ruler}">${I.ruler}</button></div>`;
   if (drawTools.h !== html) $('tools').innerHTML = drawTools.h = html;
 }
 $('tools').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.tool === 'ruler') return toggleRuler(); if (b.dataset.tool === 'note') return addNote(); b.dataset.tool === 'photo' ? $('file').click() : setTool(b.dataset.tool); };
@@ -472,7 +472,7 @@ function drawOpts() {
   else if (isDraw(t)) h = swatches(t === 'hl' ? HL : COLORS, prefs.color[t]) + slider(TOOLS[t].min, TOOLS[t].max, prefs.size[t]);
   else if (it && it.t === 't') h = swatches(COLORS, it.color) + slider(16, 120, it.size) + fonts(it.font) + (t === 'lasso' && !editing ? '<button class="act" data-do="edit">Editar</button><button class="act" data-do="dup">Duplicar</button><button class="act" data-do="del">Eliminar</button>' : '');
   else if (t === 'text') h = swatches(COLORS, prefs.color.text) + slider(16, 120, prefs.size.text) + fonts(prefs.font);
-  else if (t === 'fill') h = swatches(FILLS, prefs.color.fill) + '<p>Toca dentro de una figura para rellenarla.</p>';
+  else if (t === 'fill') h = `<div class="seg"><button data-do="pour" aria-pressed="${!prefs.unfill}">Rellenar</button><button data-do="unpour" aria-pressed="${prefs.unfill}">Borrar</button></div>` + (prefs.unfill ? '<p>Toca un relleno para quitarlo. Las líneas se quedan.</p>' : swatches(FILLS, prefs.color.fill));
   else if (its.length) {
     const col = its.filter(i => i.color), all = col.length && col.every(i => i.color === col[0].color) ? col[0].color : '';
     h = (col.length ? swatches(col.every(i => i.tool === 'hl') ? HL : col.every(i => i.t === 'f') ? FILLS : COLORS, all) : '') + (it && it.t === 'i' ? '<button class="act" data-do="turn">Girar</button>' : '') + '<button class="act" data-do="dup">Duplicar</button><button class="act" data-do="del">Eliminar</button>';
@@ -486,6 +486,7 @@ $('opts').onclick = e => {
   if (d.color) setColor(d.color);
   if (d.font) { prefs.font = d.font; savePrefs(); styleText({ font: d.font }); drawOpts(); }
   if (d.do === 'clear') { const rest = page().items.filter(i => i.l !== page().active); if (rest.length < page().items.length) { setItems(rest); paint(); ui(); queueThumbs(); toast(page().layers.length > 1 ? 'Capa vaciada' : 'Hoja vaciada', 'Deshacer', () => travel(undo, redo)); } }
+  if (d.do === 'pour' || d.do === 'unpour') { prefs.unfill = d.do === 'unpour'; savePrefs(); ui(); }
   if (d.do === 'nfix') { closeNote(); setNote({ fixed: !noteOf(note).fixed }); }
   if (d.do === 'nedit' && !noteEdit) editNote();
   if (d.do === 'ndel') delNote();
@@ -504,11 +505,31 @@ function recolor(c) { // elegir en la rueda de color manda muchos cambios seguid
   if (recolor.key === key && performance.now() - recolor.at < 800) liveItems(items); else setItems(items);
   recolor.key = key; recolor.at = performance.now(); paint('mine'); $('undo').disabled = false; $('redo').disabled = !redo.length; queueThumbs();
 }
+const FS = 1.5; // píxeles por unidad con los que trabaja el cubo
+function zone(x, y) {
+  const p = { ...page(), bg: 'blank', items: page().items.filter(i => i.t !== 't' && i.tool !== 'hl') }, c = Ink.compose(p, FS, bitmaps);
+  return Bucket.region(c.getContext('2d').getImageData(0, 0, c.width, c.height), FS, x, y);
+}
+function without(items, l, paths, x, y, clip) { // rellenos de la capa sin esa zona. Sin clip, solo quita los que quedan tapados enteros
+  const { w, h } = Ink.sizeOf(page()), c = document.createElement('canvas'); c.width = Math.round(w * FS); c.height = Math.round(h * FS);
+  const g = c.getContext('2d', { willReadFrequently: true }); g.scale(FS, FS);
+  return items.flatMap(i => {
+    if (i.t !== 'f' || i.l !== l || !Pick.at([i], x, y, 0)) return [i];
+    g.clearRect(0, 0, w, h); Ink.fillOn(g, i); g.globalCompositeOperation = 'destination-out'; Ink.fillOn(g, { color: '#000', paths }); g.globalCompositeOperation = 'source-over';
+    const left = Bucket.rest(g.getImageData(0, 0, c.width, c.height), FS); return !left ? [] : [clip ? { ...i, paths: left } : i];
+  });
+}
+function unpour(x, y) { // quita el color de la zona tocada; las líneas se quedan
+  const top = inLayers(its => Pick.at(its.filter(i => i.t === 'f'), x, y, 0)), paths = top && zone(x, y);
+  if (!paths) return toast('Ahí no hay ningún relleno.');
+  if (top.l !== page().active) activate(top.l);
+  setItems(without(page().items, top.l, paths, x, y, true));
+  paint('ink'); ui(); queueThumbs();
+}
 function pour(x, y) {
-  const { w, h } = Ink.sizeOf(page()); if (x < 0 || y < 0 || x >= w || y >= h) return; const S = 1.5;
-  const p = { ...page(), bg: 'blank', items: page().items.filter(i => i.t !== 't' && i.tool !== 'hl') }, c = Ink.compose(p, S, bitmaps);
-  const paths = Bucket.region(c.getContext('2d').getImageData(0, 0, c.width, c.height), S, x, y); if (!paths) return;
-  setItems([...page().items, { id: uid(), l: page().active, t: 'f', color: prefs.color.fill, paths }]); paint('ink'); ui(); queueThumbs();
+  const { w, h } = Ink.sizeOf(page()); if (x < 0 || y < 0 || x >= w || y >= h) return;
+  const paths = zone(x, y); if (!paths) return;
+  setItems([...without(page().items, page().active, paths, x, y), { id: uid(), l: page().active, t: 'f', color: prefs.color.fill, paths }]); paint('ink'); ui(); queueThumbs();
 }
 $('opts').addEventListener('input', e => {
   if (e.target.id === 'anyColor') setColor(e.target.value, true);

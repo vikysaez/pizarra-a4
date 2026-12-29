@@ -50,8 +50,18 @@ const Bucket = (() => {
       const t = flood(open, W, H, seed); if (!t.edge) { m = grow(t.m, W, H, r, free); break; }
     }
     grow(m, W, H, 1); // un pelín por debajo de la línea, para que no quede borde blanco
+    return outline(m, W, H, scale);
+  }
+  function outline(m, W, H, scale) {
     const paths = trace(m, W, H).filter(P => P.length > 8).map(P => simplify(P, .8)).filter(P => P.length > 2).map(P => P.flatMap(p => [Math.round(p[0] / scale * 10) / 10, Math.round(p[1] / scale * 10) / 10]));
     return paths.length ? paths : null;
   }
-  return { region };
+  // Quita una zona a un relleno. img = el relleno ya sin esa zona. Devuelve lo que queda, o null si solo quedan bordes finos.
+  function rest(img, scale) {
+    const { data: D, width: W, height: H } = img, m = new Uint8Array(W * H), out = new Uint8Array(W * H); let any = false;
+    for (let p = 0; p < m.length; p++) { m[p] = D[p * 4 + 3] > 127 ? 1 : 0; out[p] = 1 - m[p]; }
+    grow(out, W, H, 5); for (let p = 0; p < m.length && !any; p++) if (!out[p]) any = true;
+    return any ? outline(m, W, H, scale) : null;
+  }
+  return { region, rest };
 })();

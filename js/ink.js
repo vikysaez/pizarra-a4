@@ -204,5 +204,5 @@ const Ink = (() => {
   }
   const loadFonts = () => Promise.all(Object.values(FONTS).map(f => document.fonts.load('20px ' + f.css, 'Aáñ'))).catch(() => {});
 
-  return { MM, GRID, sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, paper, layersOf, itemsOf, drawPhotos, drawInk, drawText, hlBlend, stroke, flatten, compose, loadFonts };
+  return { MM, GRID, sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, paper, layersOf, itemsOf, drawPhotos, drawInk, drawText, hlBlend, stroke, fillOn, flatten, compose, loadFonts };
 })();
