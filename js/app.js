@@ -13,6 +13,7 @@ const I = {
   fit: ic('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', 20), bin: ic('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>', 20),
   copy: ic('<path d="M9 9h11v11H9zM15 9V4H4v11h5"/>', 20), left: ic('<path d="M12 19V5M6 11l6-6 6 6"/>', 20),
   text: ic('<path d="M5 7V4h14v3M12 4v16M9 20h6"/>'), photo: ic('<path d="M3 5h18v14H3zM3 16l5-5 5 5 3-3 5 4"/><circle cx="15.5" cy="9" r="1.5"/>'),
+  layers: ic('<path d="M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"/>'), eye: ic('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', 22), noeye: ic('<path d="M4 4l16 16M9.5 5.3A9 9 0 0112 5c6 0 10 7 10 7a17 17 0 01-3 3.6M6 7.5A17 17 0 002 12s4 7 10 7a9 9 0 004-1"/>', 22), lower: ic('<path d="M12 5v14M6 13l6 6 6-6"/>', 20),
   ruler: ic('<path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/>'),
   move: ic('<path d="M5 3l14 8-6 2-3 6z"/>')
 };
@@ -40,7 +41,10 @@ const savePrefs = () => { try { localStorage.setItem('pizarra:prefs', JSON.strin
 let board = null, pages = [], cur = 0, sel = null, editing = null, undo = [], redo = [], warned = false;
 const bitmaps = new Map(), saved = new Map(); // fotos listas para pintar; última versión guardada de cada hoja
 const page = () => pages[cur], item = id => page().items.find(i => i.id === id);
-const newPage = (o, like) => ({ id: uid(), o, bg: like ? like.bg : 'blank', paper: like ? like.paper : 'white', g: like ? like.g : prefs.g, items: [] });
+const newPage = (o, like) => ({ id: uid(), layers: [{ id: 'c1', name: 'Capa 1' }], active: 'c1', o, bg: like ? like.bg : 'blank', paper: like ? like.paper : 'white', g: like ? like.g : prefs.g, items: [] });
+
+const withLayers = p => p.layers && p.items.every(i => i.l) ? p : { ...p, layers: p.layers || [{ id: 'c1', name: 'Capa 1' }], active: p.active || 'c1', items: p.items.map(i => i.l ? i : { ...i, l: 'c1' }) }; // hojas de antes de las capas
+const layerAt = () => Math.max(0, page().layers.findIndex(l => l.id === page().active)), layer = () => page().layers[layerAt()];
 
 function toast(msg, act, fn) {
   const t = $('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast.t);
@@ -88,17 +92,21 @@ function travel(a, b) {
 }
 
 /* ---------- Pintar ---------- */
-const ctx = {}; for (const [k, id] of [['base', 'cBase'], ['hl', 'cHl'], ['ink', 'cInk'], ['text', 'cText']]) ctx[k] = $(id).getContext('2d');
+const ctx = {}; for (const [k, id] of [['below', 'cBelow'], ['base', 'cBase'], ['hl', 'cHl'], ['ink', 'cInk'], ['text', 'cText'], ['glass', 'cGlass'], ['above', 'cAbove']]) ctx[k] = $(id).getContext('2d');
 function sizeCanvas() {
-  const { w, h } = Ink.sizeOf(page());
+  const { w, h } = Ink.sizeOf(page()), top = layerAt() === page().layers.length - 1;
   $('page').style.width = w + 'px'; $('page').style.height = h + 'px';
-  for (const k in ctx) { const c = ctx[k].canvas; if (c.width !== w * RES || c.height !== h * RES) { c.width = w * RES; c.height = h * RES; } ctx[k].setTransform(RES, 0, 0, RES, 0, 0); }
-  const b = Ink.hlBlend(page()); $('cHl').style.mixBlendMode = b.op === 'multiply' ? 'multiply' : 'normal'; $('cHl').style.opacity = b.alpha;
+  for (const k in ctx) { const c = ctx[k].canvas, none = top && (k === 'glass' || k === 'above'), W = none ? 1 : w * RES, H = none ? 1 : h * RES; c.hidden = none; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } ctx[k].setTransform(RES, 0, 0, RES, 0, 0); }
+  const b = Ink.hlBlend(page()); $('cHl').style.mixBlendMode = b.op === 'multiply' ? 'multiply' : 'normal'; $('cGlass').style.mixBlendMode = 'multiply'; $('cHl').style.opacity = b.alpha;
 }
 function paint(what = 'all') {
-  if (what !== 'text' && what !== 'ink') Ink.drawBase(ctx.base, page(), bitmaps);
-  if (what === 'all' || what === 'ink') Ink.drawInk(ctx.hl, ctx.ink, page());
-  if (what !== 'ink') Ink.drawText(ctx.text, page(), editing && editing.id);
+  const p = page(), at = layerAt(), { w, h } = Ink.sizeOf(p), mine = layer().hidden ? [] : Ink.itemsOf(p, layer());
+  if (what === 'all' || what === 'paper') { Ink.paper(ctx.below, p); Ink.flatten(ctx.below, p, p.layers.slice(0, at), bitmaps); }
+  if (what === 'all' && at < p.layers.length - 1) { ctx.glass.clearRect(0, 0, w, h); ctx.above.clearRect(0, 0, w, h); Ink.flatten(ctx.above, p, p.layers.slice(at + 1), bitmaps, ctx.glass); }
+  if (what === 'paper') return;
+  if (what === 'all' || what === 'base') Ink.drawPhotos(ctx.base, p, mine, bitmaps);
+  if (what === 'all' || what === 'ink') Ink.drawInk(ctx.hl, ctx.ink, p, mine);
+  if (what !== 'ink') Ink.drawText(ctx.text, p, mine, editing && editing.id);
 }
 const thumbCache = new WeakMap(); // las hojas no se modifican, se sustituyen: la referencia vale de clave
 function thumb(p) { if (!thumbCache.has(p)) thumbCache.set(p, Ink.compose(p, .3, bitmaps)); const src = thumbCache.get(p), c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); return c; }
@@ -106,6 +114,7 @@ let thumbT;
 const queueThumbs = () => { clearTimeout(thumbT); thumbT = setTimeout(drawThumbs, 500); };
 const thumbsVisible = () => getComputedStyle($('pages')).display !== 'none';
 function drawThumbs() {
+  if (board) drawLayers();
   if (!board || !thumbsVisible()) return;
   const box = $('thumbs'), top = box.scrollTop, left = box.scrollLeft; box.textContent = '';
   pages.forEach((p, i) => {
@@ -157,7 +166,10 @@ const toPage = e => { const [x, y] = local(e); return [(x - view.x) / view.z, (y
 const touches = new Map(); let act = null, pinch = null;
 const isDraw = t => t in TOOLS;
 function hit(x, y) {
-  const its = [...page().items].reverse();
+  const p = page(), order = [layer(), ...[...p.layers].reverse().filter(l => l !== layer())]; // primero la capa activa
+  for (const l of order) { const f = !l.hidden && hitIn(Ink.itemsOf(p, l).reverse(), x, y); if (f) return f; }
+}
+function hitIn(its, x, y) {
   return its.find(i => i.t === 't' && x > i.x - 8 && x < i.x + i.w + 8 && y > i.y - 8 && y < i.y + Ink.textBox(i).h + 8)
     || its.find(i => i.t === 'i' && x > i.x && x < i.x + i.w && y > i.y && y < i.y + i.h);
 }
@@ -179,10 +191,11 @@ stage.addEventListener('pointerdown', e => {
   e.preventDefault(); stage.setPointerCapture(e.pointerId);
   const [x, y] = toPage(e), id = e.pointerId, t = prefs.tool, was = !!editing;
   closeEdit();
+  if (isDraw(t) && e.pointerType === 'touch' && !prefs.finger) { act = { k: 'pan', id, p: local(e) }; return; }
+  if (t !== 'move' && layer().hidden) { hiddenNote(); return; }
   if (isDraw(t)) {
-    if (e.pointerType === 'touch' && !prefs.finger) { act = { k: 'pan', id, p: local(e) }; return; }
     const tool = e.pointerType === 'pen' && (e.buttons & 32) ? 'eraser' : t; // extremo goma del lápiz
-    const s = { id: uid(), t: 's', tool, color: prefs.color[tool], size: prefs.size[tool], pts: [] };
+    const s = { id: uid(), l: page().active, t: 's', tool, color: prefs.color[tool], size: prefs.size[tool], pts: [] };
     act = { k: 'draw', id, s, n: 0, pen: e.pointerType === 'pen', time: e.timeStamp, p: tool === 'brush' ? .25 : .5 };
     if (prefs.ruler && tool !== 'eraser') { a0(); act.fix = toPage(e); drawFixed(act.fix); } else { addPoint(e); waitHold(e); }
   } else if (t === 'text') act = { k: 'tap', id, x, y, p: local(e), was };
@@ -192,7 +205,7 @@ stage.addEventListener('pointerdown', e => {
       const h = s.t === 't' ? Ink.textBox(s).h : s.h;
       if (Math.hypot(x - s.x - s.w, y - s.y - h) * view.z < 28) { act = { k: 'size', id, o: s, x, y, before: snap() }; return; }
     }
-    const f = hit(x, y), again = f && f.id === sel; sel = f ? f.id : null; ui();
+    const f = hit(x, y), again = f && f.id === sel; sel = f ? f.id : null; if (f && f.l !== page().active) activate(f.l); ui();
     act = f ? { k: 'move', id, o: f, x, y, before: snap(), again } : { k: 'pan', id, p: local(e) };
   }
 });
@@ -266,7 +279,7 @@ function up(e) {
   } else if (a.k === 'tap') {
     const p = local(e); if (Math.hypot(p[0] - a.p[0], p[1] - a.p[1]) > 12) return;
     const f = hit(a.x, a.y);
-    if (f && f.t === 't') openEdit(f.id); else if (!a.was) newText(a.x, a.y);
+    if (f && f.t === 't') { if (f.l !== page().active) activate(f.l); openEdit(f.id); } else if (!a.was) newText(a.x, a.y);
   } else if (a.k === 'move' || a.k === 'size') {
     if (a.moved) { undo.push(a.before); redo = []; queueSave(); ui(); queueThumbs(); }
     else if (a.again && a.o.t === 't') openEdit(a.o.id);
@@ -286,13 +299,13 @@ stage.addEventListener('wheel', e => {
 const ta = $('edit');
 function newText(x, y) {
   const { w } = Ink.sizeOf(page()), size = prefs.size.text; x = clamp(x, 10, w - 120); y -= size * .65;
-  const it = { id: uid(), t: 't', x, y, w: Math.min(380, w - x - 20), text: '', size, color: prefs.color.text, font: prefs.font };
+  const it = { id: uid(), l: page().active, t: 't', x, y, w: Math.min(380, w - x - 20), text: '', size, color: prefs.color.text, font: prefs.font };
   setItems([...page().items, it]); openEdit(it.id, true);
 }
 function openEdit(id, fresh) {
   const it = item(id); editing = { id, before: fresh ? undo.pop() : snap(), text: it.text, fresh }; sel = id;
   ta.hidden = false; ta.value = it.text; styleEdit(); paint('text'); ta.focus({ preventScroll: true });
-  if (matchMedia('(pointer:coarse)').matches) { const top = view.y + it.y * view.z, H = stage.clientHeight; if (top > H * .3) { view.y += H * .2 - top; view.fitted = false; applyView(); } } // sitio para el teclado
+  if (matchMedia('(pointer:coarse)').matches) { const top = view.y + it.y * view.z, H = stage.clientHeight; if (top > H * .3) { editing.refit = view.fitted; view.y += H * .2 - top; view.fitted = false; applyView(); } } // sitio para el teclado
   ui();
 }
 function styleEdit() {
@@ -306,6 +319,7 @@ function closeEdit() {
   if (it && !it.text.trim()) { liveItems(page().items.filter(i => i.id !== e.id)); sel = null; if (!e.fresh) { undo.push(e.before); redo = []; } }
   else if (e.fresh || e.changed || it.text !== e.text) { undo.push(e.before); redo = []; }
   if (prefs.tool !== 'move') sel = null;
+  if (e.refit) fit(); // la hoja vuelve a su sitio al cerrar el teclado
   paint('text'); ui(); queueThumbs();
 }
 function styleText(d) { // cambia el texto que se edita o el seleccionado
@@ -330,7 +344,8 @@ async function addPhoto(file) {
   Store.put('assets', { id: asset, board: board.id, type, data: await blob.arrayBuffer() }).catch(() => toast('La foto no se ha podido guardar en el dispositivo.'));
   closeEdit();
   const { w, h } = Ink.sizeOf(page()), k = Math.min(w * .6 / c.width, h * .5 / c.height), iw = c.width * k, ih = c.height * k, off = page().items.filter(i => i.t === 'i').length % 6 * 22;
-  const it = { id: uid(), t: 'i', asset, x: (w - iw) / 2 + off, y: (h - ih) / 2 + off, w: iw, h: ih, r: 0 };
+  if (layer().hidden) setLayer(page().active, { hidden: false });
+  const it = { id: uid(), l: page().active, t: 'i', asset, x: (w - iw) / 2 + off, y: (h - ih) / 2 + off, w: iw, h: ih, r: 0 };
   setItems([...page().items, it]); setTool('move'); sel = it.id; paint('base'); ui(); queueThumbs();
 }
 addEventListener('paste', e => { if (!board || document.activeElement === ta) return; for (const f of e.clipboardData.files) addPhoto(f); });
@@ -362,7 +377,7 @@ const slider = (min, max, val) => `<div class="size"><em><i></i></em><input type
 const fonts = val => `<div class="seg">${Object.entries(FONTS).map(([k, f]) => `<button data-font="${k}" style='font-family:${f.css}' aria-pressed="${k === val}">${f.name}</button>`).join('')}</div>`;
 function drawOpts() {
   const t = prefs.tool, o = $('opts'), it = sel && item(sel); let h;
-  if (t === 'eraser') h = slider(TOOLS.eraser.min, TOOLS.eraser.max, prefs.size.eraser) + '<button class="act" data-do="clear">Vaciar hoja</button>';
+  if (t === 'eraser') h = slider(TOOLS.eraser.min, TOOLS.eraser.max, prefs.size.eraser) + '<button class="act" data-do="clear">' + (page().layers.length > 1 ? 'Vaciar capa' : 'Vaciar hoja') + '</button>';
   else if (isDraw(t)) h = swatches(t === 'hl' ? HL : COLORS, prefs.color[t]) + slider(TOOLS[t].min, TOOLS[t].max, prefs.size[t]);
   else if (it && it.t === 't') h = swatches(COLORS, it.color) + slider(16, 120, it.size) + fonts(it.font) + (t === 'move' && !editing ? '<button class="act" data-do="edit">Editar</button><button class="act" data-do="del">Eliminar</button>' : '');
   else if (t === 'text') h = swatches(COLORS, prefs.color.text) + slider(16, 120, prefs.size.text) + fonts(prefs.font);
@@ -376,7 +391,7 @@ $('opts').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.color) setColor(d.color);
   if (d.font) { prefs.font = d.font; savePrefs(); styleText({ font: d.font }); drawOpts(); }
-  if (d.do === 'clear') { if (page().items.length) { setItems([]); paint(); ui(); queueThumbs(); toast('Hoja vaciada', 'Deshacer', () => travel(undo, redo)); } }
+  if (d.do === 'clear') { const rest = page().items.filter(i => i.l !== page().active); if (rest.length < page().items.length) { setItems(rest); paint(); ui(); queueThumbs(); toast(page().layers.length > 1 ? 'Capa vaciada' : 'Hoja vaciada', 'Deshacer', () => travel(undo, redo)); } }
   if (d.do === 'edit') openEdit(sel);
   if (d.do === 'del') delSel();
   if (d.do === 'dup') { const n = { ...item(sel), id: uid() }; n.x += 24; n.y += 24; setItems([...page().items, n]); sel = n.id; paint('base'); ui(); queueThumbs(); }
@@ -402,7 +417,37 @@ function delPage() { if (pages.length < 2) return; closeEdit(); commit(pages.fil
 $('prev').onclick = () => goTo(cur - 1); $('next').onclick = () => goTo(cur + 1); $('plus').onclick = () => askPage(page().o); $('fit').onclick = fit;
 $('addRow').onclick = e => { const b = e.target.closest('button'); if (b) askPage(b.dataset.add); };
 $('count').onclick = () => { const o = $('pages').classList.toggle('open'); $('count').setAttribute('aria-expanded', o); drawThumbs(); };
-function closePanels() { $('pages').classList.remove('open'); $('count').setAttribute('aria-expanded', false); $('sheetMenu').hidden = true; $('sheetBtn').setAttribute('aria-expanded', false); }
+function closePanels(all) { $('pages').classList.remove('open'); $('count').setAttribute('aria-expanded', false); $('sheetMenu').hidden = true; $('sheetBtn').setAttribute('aria-expanded', false); if (all || innerWidth < 900) { $('layerMenu').hidden = true; $('layerBtn').setAttribute('aria-expanded', false); } }
+
+/* ---------- Capas ---------- */
+const setLayer = (id, d) => commit(withPage({ ...page(), layers: page().layers.map(l => l.id === id ? { ...l, ...d } : l) }));
+function activate(id) { pages = withPage({ ...page(), active: id }); queueSave(); sizeCanvas(); paint(); drawLayers(); }
+function hiddenNote() { const id = page().active; toast('Esta capa está oculta', 'Mostrar', () => { if (board && page().layers.some(l => l.id === id)) { setLayer(id, { hidden: false }); refresh(); } }); }
+function drawLayers() {
+  if ($('layerMenu').hidden || $('layerMenu').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+  const p = page(), n = p.layers.length, btn = (cls, icon, label, fn, off) => { const b = document.createElement('button'); b.className = cls; b.innerHTML = icon; b.title = label; b.setAttribute('aria-label', label); b.disabled = !!off; b.onclick = fn; return b; };
+  const reorder = (i, k) => { const ls = [...p.layers]; [ls[i], ls[k]] = [ls[k], ls[i]]; commit(withPage({ ...page(), layers: ls })); refresh(); };
+  $('addLayer').disabled = n >= 12;
+  $('layerMenu').querySelector('ul').replaceChildren(...p.layers.map((l, i) => {
+    const li = document.createElement('li'), on = l.id === p.active; if (on) li.setAttribute('aria-current', 'true'); if (l.hidden) li.className = 'off';
+    const row = document.createElement(on ? 'div' : 'button'); row.className = 'pickL'; row.append(Ink.compose(p, .12, bitmaps, [{ ...l, hidden: false }]));
+    if (on) { const f = document.createElement('input'); f.value = l.name; f.maxLength = 40; f.setAttribute('aria-label', 'Nombre de la capa'); f.onchange = () => { const v = f.value.trim(); v ? setLayer(l.id, { name: v }) : f.value = l.name; $('undo').disabled = !undo.length; }; f.onkeydown = e => { if (e.key === 'Enter') f.blur(); }; row.append(f); }
+    else { const s = document.createElement('span'); s.textContent = l.name; row.append(s); row.onclick = () => { closeEdit(); sel = null; activate(l.id); ui(); }; }
+    li.append(btn('eye', l.hidden ? I.noeye : I.eye, (l.hidden ? 'Mostrar ' : 'Ocultar ') + l.name, () => { closeEdit(); sel = null; setLayer(l.id, { hidden: !l.hidden }); refresh(); }), row);
+    if (on && n > 1) {
+      const a = document.createElement('div'); a.className = 'actL';
+      a.append(btn('', I.left, 'Subir capa', () => reorder(i, i + 1), i === n - 1), btn('', I.lower, 'Bajar capa', () => reorder(i, i - 1), i === 0), btn('', I.bin, 'Eliminar capa', () => {
+        closeEdit(); sel = null; const ls = p.layers.filter(x => x !== l); commit(withPage({ ...page(), layers: ls, active: ls[Math.max(0, i - 1)].id, items: page().items.filter(x => x.l !== l.id) })); refresh(); toast('Capa eliminada', 'Deshacer', () => travel(undo, redo));
+      })); li.append(a);
+    }
+    return li;
+  }).reverse());
+}
+$('addLayer').onclick = () => {
+  closeEdit(); sel = null; const p = page(), ls = [...p.layers], id = uid(); let k = ls.length + 1; while (ls.some(l => l.name === 'Capa ' + k)) k++;
+  ls.splice(layerAt() + 1, 0, { id, name: 'Capa ' + k }); commit(withPage({ ...p, layers: ls, active: id })); refresh();
+};
+$('layerBtn').onclick = () => { closeEdit(); const m = $('layerMenu'), show = m.hidden; closePanels(true); m.hidden = !show; $('layerBtn').setAttribute('aria-expanded', show); drawLayers(); };
 
 const BG = { blank: 'Simple', lines: 'Líneas', grid: 'Cuadros', dots: 'Puntos' };
 const mm = g => Math.round((g || Ink.GRID) / Ink.MM), GRIDS = { lines: 'las líneas', grid: 'los cuadros', dots: 'los puntos' };
@@ -427,14 +472,14 @@ function drawMenu() {
   const p = page(), seg = (k, m) => `<div class="seg">${Object.entries(m).map(([v, n]) => `<button data-k="${k}" data-v="${v}" aria-pressed="${p[k] === v}">${n}</button>`).join('')}</div>`;
   $('sheetMenu').innerHTML = `<h2>Orientación</h2>${seg('o', { p: 'Vertical', l: 'Horizontal' })}<h2>Fondo</h2>${seg('bg', BG)}${p.bg === 'blank' ? '' : `<div class="gridSize"><label for="gridG">Tamaño de ${GRIDS[p.bg]}</label><input type="range" id="gridG" min="3" max="25" value="${mm(p.g)}"><output id="gridGo">${mm(p.g)} mm</output></div>`}<h2>Color</h2><div class="papers">${Object.entries(PAPERS).map(([v, q]) => `<button data-k="paper" data-v="${v}" aria-label="${q.name}" title="${q.name}" style="background:${q.bg}" aria-pressed="${p.paper === v}"></button>`).join('')}</div><label class="check"><input type="checkbox" id="finger" ${prefs.finger ? 'checked' : ''}>Dibujar con el dedo</label><label class="check" style="margin-top:0"><input type="checkbox" id="shapes" ${prefs.shapes ? 'checked' : ''}>Figuras perfectas al mantener</label>`;
 }
-$('sheetBtn').onclick = () => { closeEdit(); const m = $('sheetMenu'), show = m.hidden; closePanels(); m.hidden = !show; $('sheetBtn').setAttribute('aria-expanded', show); if (show) drawMenu(); };
+$('sheetBtn').onclick = () => { closeEdit(); const m = $('sheetMenu'), show = m.hidden; closePanels(true); m.hidden = !show; $('sheetBtn').setAttribute('aria-expanded', show); if (show) drawMenu(); };
 $('sheetMenu').onclick = e => { const b = e.target.closest('button'); if (!b) return; const { k, v } = b.dataset; if (page()[k] === v) return; const n = { ...page(), [k]: v };
   if (k === 'paper' && !!PAPERS[v].dark !== !!PAPERS[page().paper].dark) { const [x, y] = PAPERS[v].dark ? [BLACK, WHITE] : [WHITE, BLACK]; n.items = n.items.map(i => i.color === x ? { ...i, color: y } : i); } // lo negro pasa a blanco y al revés, para que se siga leyendo
   commit(withPage(n)); if (k === 'paper') matchInk(); refresh(k === 'o'); };
-let gridBefore = null; // todo el arrastre del control cuenta como un solo paso de deshacer
+let gridRaf = 0, gridBefore = null; // todo el arrastre del control cuenta como un solo paso de deshacer
 $('sheetMenu').oninput = e => {
   if (e.target.id !== 'gridG') return; gridBefore ||= snap(); const g = e.target.value * Ink.MM;
-  pages = withPage({ ...page(), g }); $('gridGo').textContent = e.target.value + ' mm'; paint('base');
+  pages = withPage({ ...page(), g }); $('gridGo').textContent = e.target.value + ' mm'; if (!gridRaf) gridRaf = requestAnimationFrame(() => { gridRaf = 0; if (board) paint('paper'); });
 };
 $('sheetMenu').onchange = e => {
   if (e.target.id === 'gridG' && gridBefore) { undo.push(gridBefore); redo = []; gridBefore = null; prefs.g = page().g; savePrefs(); queueSave(); $('undo').disabled = false; $('redo').disabled = true; queueThumbs(); }
@@ -468,7 +513,7 @@ $('pdf').onclick = async () => {
 /* ---------- Teclado ---------- */
 addEventListener('keydown', e => {
   if (!board) return; const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range';
-  if (e.key === 'Escape') { closeEdit(); closePanels(); sel = null; ui(); return; }
+  if (e.key === 'Escape') { if (editing) return closeEdit(); closePanels(true); sel = null; ui(); return; }
   if (typing) return; const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { e.preventDefault(); k === 'y' || e.shiftKey ? travel(redo, undo) : travel(undo, redo); }
   else if ((k === 'delete' || k === 'backspace') && sel) delSel();
@@ -478,14 +523,14 @@ addEventListener('keydown', e => {
 /* ---------- Inicio ---------- */
 async function openBoard(id, at = 0) {
   const b = await Store.get('boards', id); if (!b) return home();
-  const ps = (await Promise.all(b.pageIds.map(i => Store.get('pages', i)))).filter(Boolean); if (!ps.length) ps.push(newPage('p'));
+  const ps = (await Promise.all(b.pageIds.map(i => Store.get('pages', i)))).filter(Boolean); if (!ps.length) ps.push(newPage('p')); ps.forEach((p, i) => ps[i] = withLayers(p));
   await loadAssets(ps); await Ink.loadFonts();
   saved.clear(); ps.forEach(p => saved.set(p.id, p));
   board = b; pages = ps; cur = clamp(at, 0, ps.length - 1); undo = []; redo = []; sel = null;
   $('home').hidden = true; $('editor').hidden = false; $('name').value = b.name; drawRuler(); matchInk(); refresh(true);
 }
 async function home() {
-  closeEdit(); closePanels(); if (board) { await flush(); board = null; }
+  closeEdit(); closePanels(true); if (board) { await flush(); board = null; }
   bitmaps.clear(); $('editor').hidden = true; $('home').hidden = false;
   const list = (await Store.all('boards')).sort((a, b) => b.updated - a.updated), box = $('boards'), els = [];
   await Ink.loadFonts();
@@ -511,7 +556,7 @@ function delBoard(b) {
     home();
   };
 }
-async function create(name, ps) { const b = { id: uid(), name, pageIds: ps.map(p => p.id), updated: Date.now() }; for (const p of ps) await Store.put('pages', p); await Store.put('boards', b); return b.id; }
+async function create(name, ps) { ps = ps.map(withLayers); const b = { id: uid(), name, pageIds: ps.map(p => p.id), updated: Date.now() }; for (const p of ps) await Store.put('pages', p); await Store.put('boards', b); return b.id; }
 const keep = () => { try { navigator.storage.persist().catch(() => {}); } catch {} }; // pedir al navegador que no borre las pizarras
 $('new').onclick = e => { const b = e.target.closest('button'); if (b) pick(b.dataset.new, null, async (o, bg, g) => { keep(); await openBoard(await create('Mi pizarra', [{ ...newPage(o), bg, g }])); }); };
 $('back').onclick = home; $('undo').onclick = () => travel(undo, redo); $('redo').onclick = () => travel(redo, undo);
@@ -531,7 +576,8 @@ function example() { // primera vez: una muestra de lo que hay
 }
 
 /* ---------- Arranque ---------- */
-for (const [id, i] of [['back', 'back'], ['undo', 'undo'], ['redo', 'redo'], ['sheetBtn', 'sheet'], ['prev', 'back'], ['next', 'next'], ['plus', 'plus'], ['fit', 'fit']]) $(id).innerHTML = I[i];
+for (const [id, i] of [['back', 'back'], ['undo', 'undo'], ['redo', 'redo'], ['layerBtn', 'layers'], ['sheetBtn', 'sheet'], ['prev', 'back'], ['next', 'next'], ['plus', 'plus'], ['fit', 'fit']]) $(id).innerHTML = I[i];
+$('addLayer').innerHTML = I.plus + 'Nueva capa';
 $('pdf').insertAdjacentHTML('afterbegin', I.down);
 const start = async () => {
   let first = false; try { first = !localStorage.getItem('pizarra:seen'); localStorage.setItem('pizarra:seen', '1'); } catch { first = true; }

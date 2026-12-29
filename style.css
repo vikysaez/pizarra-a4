@@ -73,7 +73,7 @@ input[type=range]{width:150px;height:44px;accent-color:var(--ink);margin:0}
 #tools .kit[aria-pressed=true] svg{background:var(--ink);color:var(--bar)}
 #tools hr{border:0;border-left:1px solid var(--line);margin:14px 4px}
 
-#sheetMenu{position:absolute;z-index:5;right:8px;top:calc(env(safe-area-inset-top,0px) + 58px);width:min(340px,calc(100vw - 16px));background:var(--bar);border-radius:14px;padding:14px 16px 16px;box-shadow:0 10px 40px #0006;max-height:75%;overflow:auto}
+#sheetMenu,#layerMenu{position:absolute;z-index:5;right:8px;top:calc(env(safe-area-inset-top,0px) + 58px);width:min(340px,calc(100vw - 16px));background:var(--bar);border-radius:14px;padding:14px 16px 16px;box-shadow:0 10px 40px #0006;max-height:75%;overflow:auto}
 #sheetMenu h2{font-size:15px;font-weight:500;margin:10px 0 6px}#sheetMenu h2:first-child{margin-top:0}
 #sheetMenu .seg button{flex:1;padding:0 4px}
 .papers{display:flex;gap:10px}.papers button{flex:1;height:52px;border-radius:8px;border:1px solid var(--line)}
@@ -134,3 +134,20 @@ dialog::backdrop{background:#0008}#ask p{margin:0 0 18px}#ask div{display:flex;g
 #pick .gridSize{margin:0 0 12px}
 @media(max-width:480px){#rAngle{width:120px}#tools .kit svg{padding:6px;width:36px;height:36px}#tools hr{margin-inline:0}}
 @media(max-width:480px) and (max-height:720px){#rQuick{display:none}}
+
+/* Capas */
+#layerMenu{width:min(300px,calc(100vw - 16px));padding:8px}
+#layerMenu>div{display:flex;align-items:center;justify-content:space-between;padding:0 2px 8px 8px}
+#layerMenu h2{font-size:17px;font-weight:600;margin:0}
+#layerMenu ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+#layerMenu li{display:grid;grid-template-columns:44px 1fr;align-items:center;border-radius:10px;border:2px solid transparent}
+#layerMenu li[aria-current]{border-color:var(--chalk)}
+#layerMenu .eye{width:44px;height:52px;display:grid;place-items:center}
+#layerMenu .off .pickL{opacity:.45}
+.pickL{display:flex;align-items:center;gap:10px;min-height:52px;text-align:left;width:100%;font-size:15px}
+.pickL canvas{height:40px;width:auto;max-width:56px;object-fit:contain;border:1px solid var(--line)}
+.pickL span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pickL input{flex:1;height:40px;font:500 16px Lexend,system-ui,sans-serif;color:inherit;background:none;border:1px solid var(--line);border-radius:8px;padding:0 8px;margin-right:6px;user-select:text;-webkit-user-select:text}
+.actL{grid-column:1/-1;display:flex;justify-content:flex-end}
+.actL button{width:48px;height:44px;display:grid;place-items:center}
+@media(max-width:480px){#pdf svg{display:none}#top #pdf{padding:0 12px}#top button{width:38px}}

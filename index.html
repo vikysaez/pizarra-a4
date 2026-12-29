@@ -31,6 +31,7 @@
     <input id="name" aria-label="Nombre de la pizarra" maxlength="80" autocomplete="off">
     <button id="undo" aria-label="Deshacer"></button>
     <button id="redo" aria-label="Rehacer"></button>
+    <button id="layerBtn" aria-label="Capas" aria-expanded="false"></button>
     <button id="sheetBtn" aria-label="Tipo de hoja" aria-expanded="false"></button>
     <button id="pdf"><span>PDF</span></button>
   </header>
@@ -40,7 +41,7 @@
   </aside>
   <div id="stage">
     <div id="page">
-      <canvas id="cBase"></canvas><canvas id="cHl"></canvas><canvas id="cInk"></canvas><canvas id="cText"></canvas>
+      <canvas id="cBelow"></canvas><canvas id="cBase"></canvas><canvas id="cHl"></canvas><canvas id="cInk"></canvas><canvas id="cText"></canvas><canvas id="cGlass"></canvas><canvas id="cAbove"></canvas>
       <svg id="guides" hidden aria-hidden="true"><defs><pattern id="guideP" width="37.795" height="37.795" patternUnits="userSpaceOnUse"><path d="M0 18.9H37.795"/></pattern></defs><rect width="100%" height="100%" fill="url(#guideP)"/></svg>
       <textarea id="edit" hidden aria-label="Texto" spellcheck="false" placeholder="Escribe aquí"></textarea>
       <div id="frame" hidden><b id="grip"></b></div>
@@ -54,6 +55,7 @@
     </nav>
   </div>
   <div id="sheetMenu" hidden></div>
+  <div id="layerMenu" hidden><div><h2>Capas</h2><button id="addLayer" class="act"></button></div><ul></ul></div>
   <footer id="dock">
     <div id="opts"></div>
     <div id="ruler" hidden>

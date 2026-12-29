@@ -1,5 +1,5 @@
 // Dibujo de las hojas. Todo se mide en unidades de página: un A4 a 96 ppp (794 x 1123).
-// Capas, de abajo arriba: papel y fotos, subrayador, tinta, texto.
+// Dentro de cada capa, de abajo arriba: fotos, subrayador, tinta, texto.
 const Ink = (() => {
   const A4 = [794, 1123];
   const sizeOf = p => p.o === 'l' ? { w: A4[1], h: A4[0] } : { w: A4[0], h: A4[1] };
@@ -141,31 +141,55 @@ const Ink = (() => {
     lines.forEach((l, i) => ctx.fillText(l, it.x, it.y + i * lh + (lh - A - D) / 2 + A));
   }
 
-  // layers = {base, hl, ink, text}: contextos 2D ya escalados a unidades de página
-  function drawBase(ctx, page, bitmaps) { paper(ctx, page); for (const it of page.items) if (it.t === 'i') photo(ctx, it, bitmaps.get(it.asset)); }
-  function drawInk(hl, ink, page) {
+  // Capas de la hoja, de abajo arriba. Las hojas antiguas no las traen: todo cuenta como una sola.
+  const layersOf = page => page.layers || [{ id: null }];
+  const itemsOf = (page, layer) => page.items.filter(i => layer.id === null || i.l === layer.id);
+
+  function drawPhotos(ctx, page, items, bitmaps) { const { w, h } = sizeOf(page); ctx.clearRect(0, 0, w, h); for (const it of items) if (it.t === 'i') photo(ctx, it, bitmaps.get(it.asset)); }
+  function drawInk(hl, ink, page, items) {
     const { w, h } = sizeOf(page); hl.clearRect(0, 0, w, h); ink.clearRect(0, 0, w, h);
-    for (const it of page.items) if (it.t === 's') stroke(it, hl, ink);
+    for (const it of items) if (it.t === 's') stroke(it, hl, ink);
   }
-  function drawText(ctx, page, skip) {
+  function drawText(ctx, page, items, skip) {
     const { w, h } = sizeOf(page); ctx.clearRect(0, 0, w, h);
-    for (const it of page.items) if (it.t === 't' && it.id !== skip) text(ctx, it);
+    for (const it of items) if (it.t === 't' && it.id !== skip) text(ctx, it);
   }
   const hlBlend = page => (PAPERS[page.paper] || {}).dark ? { op: 'source-over', alpha: .45 } : { op: 'multiply', alpha: 1 };
 
+  function sheet(page, like) { // lienzo auxiliar del mismo tamaño que otro
+    const { w, h } = sizeOf(page), c = document.createElement('canvas'); c.width = like.width; c.height = like.height;
+    const x = c.getContext('2d'); x.scale(c.width / w, c.height / h); return x;
+  }
+  // Pinta capas enteras sobre out. Con glass (capas por encima de la activa, sobre fondo transparente) el subrayador
+  // se reparte: lo que cae sobre algo de estas capas se mezcla aquí y el resto va a glass, que se multiplica con lo de abajo.
+  function flatten(out, page, layers, bitmaps, glass) {
+    const { w, h } = sizeOf(page), b = hlBlend(page); let hl, ink, mask;
+    for (const layer of layers) {
+      if (layer.hidden) continue; const items = itemsOf(page, layer); if (!items.length) continue;
+      for (const it of items) if (it.t === 'i') photo(out, it, bitmaps.get(it.asset));
+      if (items.some(i => i.t === 's')) {
+        hl ||= sheet(page, out.canvas); ink ||= sheet(page, out.canvas); drawInk(hl, ink, page, items);
+        let src = hl.canvas;
+        if (glass && b.op === 'multiply') {
+          glass.globalCompositeOperation = 'multiply'; glass.drawImage(src, 0, 0, w, h); glass.globalCompositeOperation = 'source-over';
+          mask ||= sheet(page, out.canvas); mask.clearRect(0, 0, w, h); mask.drawImage(src, 0, 0, w, h);
+          mask.globalCompositeOperation = 'destination-in'; mask.drawImage(out.canvas, 0, 0, w, h); mask.globalCompositeOperation = 'source-over'; src = mask.canvas;
+        }
+        out.globalCompositeOperation = b.op; out.globalAlpha = b.alpha; out.drawImage(src, 0, 0, w, h);
+        out.globalCompositeOperation = 'source-over'; out.globalAlpha = 1; out.drawImage(ink.canvas, 0, 0, w, h);
+      }
+      for (const it of items) if (it.t === 't') text(out, it);
+    }
+    for (const x of [hl, ink, mask]) if (x) x.canvas.width = 0; // iOS libera antes la memoria así
+  }
+
   // Hoja completa en un solo lienzo: miniaturas y PDF.
-  function compose(page, scale, bitmaps) {
-    const { w, h } = sizeOf(page);
-    const mk = () => { const c = document.createElement('canvas'); c.width = Math.round(w * scale); c.height = Math.round(h * scale); const x = c.getContext('2d'); x.scale(c.width / w, c.height / h); return x; };
-    const out = mk(), hl = mk(), ink = mk(), b = hlBlend(page);
-    drawBase(out, page, bitmaps); drawInk(hl, ink, page);
-    out.globalCompositeOperation = b.op; out.globalAlpha = b.alpha; out.drawImage(hl.canvas, 0, 0, w, h);
-    out.globalCompositeOperation = 'source-over'; out.globalAlpha = 1; out.drawImage(ink.canvas, 0, 0, w, h);
-    for (const it of page.items) if (it.t === 't') text(out, it);
-    hl.canvas.width = ink.canvas.width = 0; // iOS libera antes la memoria así
+  function compose(page, scale, bitmaps, layers = layersOf(page)) {
+    const { w, h } = sizeOf(page), out = sheet(page, { width: Math.round(w * scale), height: Math.round(h * scale) });
+    paper(out, page); flatten(out, page, layers, bitmaps);
     return out.canvas;
   }
   const loadFonts = () => Promise.all(Object.values(FONTS).map(f => document.fonts.load('20px ' + f.css, 'Aáñ'))).catch(() => {});
 
-  return { MM, GRID, sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, drawBase, drawInk, drawText, hlBlend, stroke, compose, loadFonts };
+  return { MM, GRID, sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, paper, layersOf, itemsOf, drawPhotos, drawInk, drawText, hlBlend, stroke, flatten, compose, loadFonts };
 })();
