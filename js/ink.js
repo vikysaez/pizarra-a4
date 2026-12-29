@@ -1,5 +1,5 @@
 // Dibujo de las hojas. Todo se mide en unidades de página: un A4 a 96 ppp (794 x 1123).
-// Dentro de cada capa, de abajo arriba: fotos, subrayador, tinta, texto.
+// Dentro de cada capa, de abajo arriba: fotos, rellenos, subrayador, tinta, texto.
 const Ink = (() => {
   const A4 = [794, 1123];
   const sizeOf = p => p.o === 'l' ? { w: A4[1], h: A4[0] } : { w: A4[0], h: A4[1] };
@@ -83,16 +83,28 @@ const Ink = (() => {
     }
     ctx.restore();
   }
-  // El subrayador va a su capa; la goma borra en las dos.
-  const targets = (s, hl, ink) => s.tool === 'hl' ? [hl] : s.tool === 'eraser' ? [hl, ink] : [ink];
-  function stroke(s, hl, ink) {
+  // K = {fill, hl, ink}: lienzos de relleno, subrayador y tinta. La goma borra en los tres.
+  const targets = (s, K) => s.tool === 'hl' ? [K.hl] : s.tool === 'eraser' ? [K.fill, K.hl, K.ink] : [K.ink];
+  function strokeOn(c, s) {
     const n = s.pts.length / 3;
-    for (const c of targets(s, hl, ink)) {
-      if (n === 1) segment(c, s, 0, true);
-      for (let i = 1; i < n; i++) segment(c, s, i, false);
-      if (n > 1) segment(c, s, n - 1, true);
-    }
+    if (n === 1) segment(c, s, 0, true);
+    for (let i = 1; i < n; i++) segment(c, s, i, false);
+    if (n > 1) segment(c, s, n - 1, true);
   }
+  function fillOn(c, it) {
+    c.fillStyle = it.color; c.beginPath();
+    for (const P of it.paths) { c.moveTo(P[0], P[1]); for (let i = 2; i < P.length; i += 2) c.lineTo(P[i], P[i + 1]); c.closePath(); }
+    c.fill('evenodd');
+  }
+  let scratch;
+  function drawOn(c, it) {
+    const draw = it.t === 'f' ? fillOn : strokeOn; if (!it.cut) return draw(c, it);
+    scratch ||= document.createElement('canvas').getContext('2d'); // lleva trozos borrados: se recorta aparte
+    scratch.canvas.width = c.canvas.width; scratch.canvas.height = c.canvas.height; scratch.setTransform(c.getTransform()); draw(scratch, it);
+    for (const e of it.cut) strokeOn(scratch, { ...e, tool: 'eraser' });
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(scratch.canvas, 0, 0); c.restore();
+  }
+  const stroke = (it, K) => { for (const c of it.t === 'f' ? [K.fill] : targets(it, K)) drawOn(c, it); };
 
   function paper(ctx, page) {
     const { w, h } = sizeOf(page), P = PAPERS[page.paper] || PAPERS.white, g = page.g || GRID;
@@ -146,9 +158,10 @@ const Ink = (() => {
   const itemsOf = (page, layer) => page.items.filter(i => layer.id === null || i.l === layer.id);
 
   function drawPhotos(ctx, page, items, bitmaps) { const { w, h } = sizeOf(page); ctx.clearRect(0, 0, w, h); for (const it of items) if (it.t === 'i') photo(ctx, it, bitmaps.get(it.asset)); }
-  function drawInk(hl, ink, page, items) {
-    const { w, h } = sizeOf(page); hl.clearRect(0, 0, w, h); ink.clearRect(0, 0, w, h);
-    for (const it of items) if (it.t === 's') stroke(it, hl, ink);
+  const isInk = i => i.t === 's' || i.t === 'f';
+  function drawInk(K, page, items) {
+    const { w, h } = sizeOf(page); for (const k of ['fill', 'hl', 'ink']) K[k].clearRect(0, 0, w, h);
+    for (const it of items) if (isInk(it)) stroke(it, K);
   }
   function drawText(ctx, page, items, skip) {
     const { w, h } = sizeOf(page); ctx.clearRect(0, 0, w, h);
@@ -163,24 +176,24 @@ const Ink = (() => {
   // Pinta capas enteras sobre out. Con glass (capas por encima de la activa, sobre fondo transparente) el subrayador
   // se reparte: lo que cae sobre algo de estas capas se mezcla aquí y el resto va a glass, que se multiplica con lo de abajo.
   function flatten(out, page, layers, bitmaps, glass) {
-    const { w, h } = sizeOf(page), b = hlBlend(page); let hl, ink, mask;
+    const { w, h } = sizeOf(page), b = hlBlend(page); let K, mask;
     for (const layer of layers) {
       if (layer.hidden) continue; const items = itemsOf(page, layer); if (!items.length) continue;
       for (const it of items) if (it.t === 'i') photo(out, it, bitmaps.get(it.asset));
-      if (items.some(i => i.t === 's')) {
-        hl ||= sheet(page, out.canvas); ink ||= sheet(page, out.canvas); drawInk(hl, ink, page, items);
-        let src = hl.canvas;
+      if (items.some(isInk)) {
+        K ||= { fill: sheet(page, out.canvas), hl: sheet(page, out.canvas), ink: sheet(page, out.canvas) }; drawInk(K, page, items);
+        out.drawImage(K.fill.canvas, 0, 0, w, h); let src = K.hl.canvas;
         if (glass && b.op === 'multiply') {
           glass.globalCompositeOperation = 'multiply'; glass.drawImage(src, 0, 0, w, h); glass.globalCompositeOperation = 'source-over';
           mask ||= sheet(page, out.canvas); mask.clearRect(0, 0, w, h); mask.drawImage(src, 0, 0, w, h);
           mask.globalCompositeOperation = 'destination-in'; mask.drawImage(out.canvas, 0, 0, w, h); mask.globalCompositeOperation = 'source-over'; src = mask.canvas;
         }
         out.globalCompositeOperation = b.op; out.globalAlpha = b.alpha; out.drawImage(src, 0, 0, w, h);
-        out.globalCompositeOperation = 'source-over'; out.globalAlpha = 1; out.drawImage(ink.canvas, 0, 0, w, h);
+        out.globalCompositeOperation = 'source-over'; out.globalAlpha = 1; out.drawImage(K.ink.canvas, 0, 0, w, h);
       }
       for (const it of items) if (it.t === 't') text(out, it);
     }
-    for (const x of [hl, ink, mask]) if (x) x.canvas.width = 0; // iOS libera antes la memoria así
+    for (const x of [K && K.fill, K && K.hl, K && K.ink, mask]) if (x) x.canvas.width = 0; // iOS libera antes la memoria así
   }
 
   // Hoja completa en un solo lienzo: miniaturas y PDF.

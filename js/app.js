@@ -14,8 +14,7 @@ const I = {
   copy: ic('<path d="M9 9h11v11H9zM15 9V4H4v11h5"/>', 20), left: ic('<path d="M12 19V5M6 11l6-6 6 6"/>', 20),
   text: ic('<path d="M5 7V4h14v3M12 4v16M9 20h6"/>'), photo: ic('<path d="M3 5h18v14H3zM3 16l5-5 5 5 3-3 5 4"/><circle cx="15.5" cy="9" r="1.5"/>'),
   layers: ic('<path d="M12 3l9 5-9 5-9-5zM3 12.5l9 5 9-5M3 17l9 5 9-5"/>'), eye: ic('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', 22), noeye: ic('<path d="M4 4l16 16M9.5 5.3A9 9 0 0112 5c6 0 10 7 10 7a17 17 0 01-3 3.6M6 7.5A17 17 0 002 12s4 7 10 7a9 9 0 004-1"/>', 22), lower: ic('<path d="M12 5v14M6 13l6 6 6-6"/>', 20),
-  ruler: ic('<path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/>'),
-  move: ic('<path d="M5 3l14 8-6 2-3 6z"/>')
+  ruler: ic('<path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/>')
 };
 const penSvg = (t, c) => {
   const body = { // punta (color), cuerpo
@@ -24,21 +23,26 @@ const penSvg = (t, c) => {
     marker: `<path d="M13 4q4-5 8 0v12h-8z" fill="${c}"/><path d="M9 16h16v9H9z" fill="#2b3036"/><path d="M6 25h22v55H6z" fill="#eceff1" stroke="#b7c0c6"/><path d="M6 34h22v9H6z" fill="${c}"/>`,
     pencil: `<path d="M17 0l9 22H8z" fill="#f0cfa0"/><path d="M17 0l3.3 8h-6.6z" fill="${c}"/><path d="M8 22h18v58H8z" fill="#f2b51d"/><path d="M8 22h6v58H8z" fill="#ffd257"/><path d="M20 22h6v58h-6z" fill="#d1940c"/>`,
     hl: `<path d="M12 8l10-6v14H12z" fill="${c}"/><path d="M9 16h16l2 10H7z" fill="#2b3036"/><path d="M5 26h24v54H5z" fill="${c}"/><path d="M5 26h7v54H5z" fill="#fff" opacity=".35"/>`,
+    lasso: `<path d="M17 1l8 19H9z" fill="#1f7ae0"/><path d="M9 20h16v60H9z" fill="#e9f1fb" stroke="#1f7ae0" stroke-width="2" stroke-dasharray="5 4"/>`,
     eraser: `<path d="M6 8q0-6 6-6h10q6 0 6 6v20H6z" fill="#f08d9b"/><path d="M6 8q0-6 6-6v26H6z" fill="#f8b3bd"/><path d="M4 26h26v54H4z" fill="#2f6fb5"/><path d="M4 34h26v6H4z" fill="#fff"/>`
   }[t];
   return `<svg viewBox="0 0 34 80" aria-hidden="true">${body}</svg>`;
 };
 
+const bucketSvg = c => ic(`<path d="M4 11l8-8 8 8-7.5 7.5a1.5 1.5 0 01-2 0z"/><path d="M5 11.5h14.5l-7 7a1.5 1.5 0 01-2 0z" fill="${esc(c)}" stroke="none"/><path d="M4 11l8-8 8 8-7.5 7.5a1.5 1.5 0 01-2 0zM12 3L9.500 .8"/><path d="M21 15.500c1.300 2 1.600 2.800 1.600 3.600a1.600 1.600 0 01-3.200 0c0-.8.3-1.600 1.600-3.600z" fill="${esc(c)}"/>`);
+
 /* ---------- Estado ---------- */
 const BLACK = '#17191c', WHITE = '#ffffff';
 const COLORS = [[BLACK, 'Negro'], [WHITE, 'Blanco'], ['#1f56d8', 'Azul'], ['#e0302b', 'Rojo'], ['#1d9a4b', 'Verde'], ['#f08a12', 'Naranja'], ['#8a3fd1', 'Morado']];
 const HL = [['#ffe94a', 'Amarillo'], ['#a5f27c', 'Verde'], ['#8fe3ff', 'Celeste'], ['#ffb0d6', 'Rosa'], ['#ffc37a', 'Naranja'], ['#d3b8ff', 'Lila']];
-const prefs = Object.assign({ tool: 'pen', finger: true, shapes: true, ruler: false, angle: 0, g: Ink.GRID, color: { pen: BLACK, brush: '#1f56d8', marker: '#e0302b', pencil: BLACK, hl: HL[0][0], text: BLACK }, size: { text: 28 }, font: 'normal' },
+const FILLS = [['#ffd84a', 'Amarillo'], ['#ff9db0', 'Rosa'], ['#8fd3f4', 'Celeste'], ['#9bdc8a', 'Verde claro'], ['#ffb066', 'Naranja'], ['#e0302b', 'Rojo'], ['#1f56d8', 'Azul'], [WHITE, 'Blanco']];
+const prefs = Object.assign({ tool: 'pen', finger: true, shapes: true, ruler: false, angle: 0, g: Ink.GRID, color: { pen: BLACK, brush: '#1f56d8', marker: '#e0302b', pencil: BLACK, hl: HL[0][0], text: BLACK, fill: '#ffd84a' }, size: { text: 28 }, font: 'normal' },
   (() => { try { return JSON.parse(localStorage.getItem('pizarra:prefs')) } catch { return null } })());
+prefs.color.fill ??= '#ffd84a'; if (prefs.tool === 'move') prefs.tool = 'lasso'; // ajustes de versiones anteriores
 for (const t in TOOLS) prefs.size[t] ??= TOOLS[t].size;
 const savePrefs = () => { try { localStorage.setItem('pizarra:prefs', JSON.stringify(prefs)) } catch {} };
 
-let board = null, pages = [], cur = 0, sel = null, editing = null, undo = [], redo = [], warned = false;
+let board = null, pages = [], cur = 0, sels = [], lifted = null, editing = null, undo = [], redo = [], warned = false;
 const bitmaps = new Map(), saved = new Map(); // fotos listas para pintar; última versión guardada de cada hoja
 const page = () => pages[cur], item = id => page().items.find(i => i.id === id);
 const newPage = (o, like) => ({ id: uid(), layers: [{ id: 'c1', name: 'Capa 1' }], active: 'c1', o, bg: like ? like.bg : 'blank', paper: like ? like.paper : 'white', g: like ? like.g : prefs.g, items: [] });
@@ -88,11 +92,11 @@ const patchItem = (id, d) => page().items.map(i => i.id === id ? { ...i, ...d } 
 const liveItems = items => { pages = withPage({ ...page(), items }); queueSave(); }; // sin entrada propia en el historial
 function travel(a, b) {
   closeEdit(); if (!a.length) return; b.push(snap()); const old = page().id, oldO = page().o;
-  ({ pages, cur } = a.pop()); sel = null; queueSave(); refresh(old !== page().id || oldO !== page().o);
+  ({ pages, cur } = a.pop()); sels = []; queueSave(); refresh(old !== page().id || oldO !== page().o);
 }
 
 /* ---------- Pintar ---------- */
-const ctx = {}; for (const [k, id] of [['below', 'cBelow'], ['base', 'cBase'], ['hl', 'cHl'], ['ink', 'cInk'], ['text', 'cText'], ['glass', 'cGlass'], ['above', 'cAbove']]) ctx[k] = $(id).getContext('2d');
+const ctx = {}; for (const [k, id] of [['below', 'cBelow'], ['base', 'cBase'], ['fill', 'cFill'], ['hl', 'cHl'], ['ink', 'cInk'], ['text', 'cText'], ['glass', 'cGlass'], ['above', 'cAbove']]) ctx[k] = $(id).getContext('2d');
 function sizeCanvas() {
   const { w, h } = Ink.sizeOf(page()), top = layerAt() === page().layers.length - 1;
   $('page').style.width = w + 'px'; $('page').style.height = h + 'px';
@@ -100,12 +104,12 @@ function sizeCanvas() {
   const b = Ink.hlBlend(page()); $('cHl').style.mixBlendMode = b.op === 'multiply' ? 'multiply' : 'normal'; $('cGlass').style.mixBlendMode = 'multiply'; $('cHl').style.opacity = b.alpha;
 }
 function paint(what = 'all') {
-  const p = page(), at = layerAt(), { w, h } = Ink.sizeOf(p), mine = layer().hidden ? [] : Ink.itemsOf(p, layer());
+  const p = page(), at = layerAt(), { w, h } = Ink.sizeOf(p), mine = layer().hidden ? [] : Ink.itemsOf(p, layer()).filter(i => !lifted || !lifted.includes(i.id));
   if (what === 'all' || what === 'paper') { Ink.paper(ctx.below, p); Ink.flatten(ctx.below, p, p.layers.slice(0, at), bitmaps); }
   if (what === 'all' && at < p.layers.length - 1) { ctx.glass.clearRect(0, 0, w, h); ctx.above.clearRect(0, 0, w, h); Ink.flatten(ctx.above, p, p.layers.slice(at + 1), bitmaps, ctx.glass); }
   if (what === 'paper') return;
-  if (what === 'all' || what === 'base') Ink.drawPhotos(ctx.base, p, mine, bitmaps);
-  if (what === 'all' || what === 'ink') Ink.drawInk(ctx.hl, ctx.ink, p, mine);
+  if (what !== 'text' && what !== 'ink') Ink.drawPhotos(ctx.base, p, mine, bitmaps);
+  if (what === 'all' || what === 'ink' || what === 'mine') Ink.drawInk(ctx, p, mine);
   if (what !== 'ink') Ink.drawText(ctx.text, p, mine, editing && editing.id);
 }
 const thumbCache = new WeakMap(); // las hojas no se modifican, se sustituyen: la referencia vale de clave
@@ -165,14 +169,14 @@ const toPage = e => { const [x, y] = local(e); return [(x - view.x) / view.z, (y
 /* ---------- Punteros ---------- */
 const touches = new Map(); let act = null, pinch = null;
 const isDraw = t => t in TOOLS;
-function hit(x, y) {
-  const p = page(), order = [layer(), ...[...p.layers].reverse().filter(l => l !== layer())]; // primero la capa activa
-  for (const l of order) { const f = !l.hidden && hitIn(Ink.itemsOf(p, l).reverse(), x, y); if (f) return f; }
+const reach = () => 9 / view.z; // margen del dedo, en unidades de página
+function inLayers(find) { // primero la capa activa y luego las demás visibles, de arriba abajo
+  const p = page(); for (const l of [layer(), ...[...p.layers].reverse().filter(l => l !== layer())]) { const f = !l.hidden && find(Ink.itemsOf(p, l)); if (f && f.length !== 0) return f; }
 }
-function hitIn(its, x, y) {
-  return its.find(i => i.t === 't' && x > i.x - 8 && x < i.x + i.w + 8 && y > i.y - 8 && y < i.y + Ink.textBox(i).h + 8)
-    || its.find(i => i.t === 'i' && x > i.x && x < i.x + i.w && y > i.y && y < i.y + i.h);
-}
+const hit = (x, y) => inLayers(its => Pick.at(its, x, y, reach()));
+const picked = () => page().items.filter(i => sels.includes(i.id)), one = () => sels.length === 1 ? item(sels[0]) : null;
+function select(its) { sels = its.map(i => i.id); if (its.length && its[0].l !== page().active) activate(its[0].l); ui(); }
+
 stage.addEventListener('touchmove', e => { if (e.target !== $('edit')) e.preventDefault(); }, { passive: false }); // si no, el Apple Pencil pierde trazos
 stage.addEventListener('contextmenu', e => { if (e.target !== $('edit')) e.preventDefault(); });
 stage.addEventListener('pointerdown', e => {
@@ -192,29 +196,54 @@ stage.addEventListener('pointerdown', e => {
   const [x, y] = toPage(e), id = e.pointerId, t = prefs.tool, was = !!editing;
   closeEdit();
   if (isDraw(t) && e.pointerType === 'touch' && !prefs.finger) { act = { k: 'pan', id, p: local(e) }; return; }
-  if (t !== 'move' && layer().hidden) { hiddenNote(); return; }
+  if (t !== 'lasso' && layer().hidden) { hiddenNote(); return; }
   if (isDraw(t)) {
     const tool = e.pointerType === 'pen' && (e.buttons & 32) ? 'eraser' : t; // extremo goma del lápiz
     const s = { id: uid(), l: page().active, t: 's', tool, color: prefs.color[tool], size: prefs.size[tool], pts: [] };
     act = { k: 'draw', id, s, n: 0, pen: e.pointerType === 'pen', time: e.timeStamp, p: tool === 'brush' ? .25 : .5 };
     if (prefs.ruler && tool !== 'eraser') { a0(); act.fix = toPage(e); drawFixed(act.fix); } else { addPoint(e); waitHold(e); }
   } else if (t === 'text') act = { k: 'tap', id, x, y, p: local(e), was };
-  else {
-    const s = sel && item(sel);
-    if (s) {
-      const h = s.t === 't' ? Ink.textBox(s).h : s.h;
-      if (Math.hypot(x - s.x - s.w, y - s.y - h) * view.z < 28) { act = { k: 'size', id, o: s, x, y, before: snap() }; return; }
+  else if (t === 'fill') act = { k: 'tap', id, x, y, p: local(e) };
+  else { // boli de selección
+    const its = picked();
+    if (its.length) {
+      const b = Pick.union(its), near = (px, py) => Math.hypot(x - px, y - py) * view.z < 26, base = { id, x, y, b, before: snap() };
+      if (near(b.x + b.w, b.y + b.h)) { act = { ...base, k: 'gsize' }; return; }
+      if (one() && one().t === 't' && near(b.x + b.w, b.y + b.h / 2)) { act = { ...base, k: 'width', o: one() }; return; }
+      if (Pick.inBox([x, y], b, reach())) { act = { ...base, k: 'gmove' }; return; }
     }
-    const f = hit(x, y), again = f && f.id === sel; sel = f ? f.id : null; if (f && f.l !== page().active) activate(f.l); ui();
-    act = f ? { k: 'move', id, o: f, x, y, before: snap(), again } : { k: 'pan', id, p: local(e) };
+    sels = []; ui();
+    act = e.pointerType === 'touch' && !prefs.finger ? { k: 'pan', id, p: local(e), tap: [x, y], p0: local(e) } : { k: 'lasso', id, path: [[x, y]], x, y };
   }
 });
+// Mientras se mueve o escala, la selección va en su propio lienzo y el resto de la hoja no se repinta
+function lift() {
+  const p = page(), its = picked(), all = Ink.itemsOf(p, layer()); act.its = its.map(i => Pick.carry(all, i));
+  const c = $('cSel'), { w, h } = Ink.sizeOf(p); c.hidden = false; c.width = w * RES; c.height = h * RES; const x = c.getContext('2d'); x.setTransform(RES, 0, 0, RES, 0, 0);
+  Ink.flatten(x, { ...p, items: act.its }, [{ id: null }], bitmaps); lifted = sels; paint('mine');
+}
+function drop() { lifted = null; const c = $('cSel'); c.hidden = true; c.width = 1; c.style.transform = ''; }
+function dragSel(x, y) {
+  const a = act, dx = x - a.x, dy = y - a.y; if (!a.its) { if (Math.hypot(dx, dy) * view.z < 5) return; lift(); }
+  if (a.k === 'gmove') a.T = { dx, dy }; else { const { b } = a, u = b.w * b.w + b.h * b.h; a.T = { ox: b.x, oy: b.y, f: clamp(1 + (dx * b.w + dy * b.h) / u, 14 / Math.max(b.w, b.h), 20) }; }
+  const { ox = 0, oy = 0, f = 1 } = a.T, tx = a.T.dx || 0, ty = a.T.dy || 0;
+  $('cSel').style.transform = `translate(${ox * (1 - f) + tx}px,${oy * (1 - f) + ty}px) scale(${f})`;
+  frameAt({ x: a.b.x + tx, y: a.b.y + ty, w: a.b.w * f, h: a.b.h * f });
+}
+function settle(a) { // las piezas con trozos borrados pasan arriba de su capa, para que la goma antigua no las vuelva a cortar
+  const done = new Map(a.its.map(i => [i.id, Pick.transform(i, a.T)])), old = page().items, moved = i => done.has(i.id) && done.get(i.id).cut;
+  drop(); pages = withPage({ ...page(), items: [...old.filter(i => !moved(i)).map(i => done.get(i.id) || i), ...old.filter(moved).map(i => done.get(i.id))] });
+  undo.push(a.before); redo = []; queueSave(); paint('mine'); ui(); queueThumbs();
+}
+function drawLoop(path) { $('loop').toggleAttribute('hidden', !path); if (path) $('loop').firstElementChild.setAttribute('d', 'M' + path.map(p => p.map(v => v.toFixed(1)).join(' ')).join('L')); }
+function tapSelect(x, y) { const f = hit(x, y); select(f ? [f] : []); }
+
 // Trazos que se rehacen enteros a cada movimiento (regla y figuras): se guarda cómo estaba la tinta antes
-function a0() { act.under = [ctx.hl, ctx.ink].map(c => { const k = document.createElement('canvas'); k.width = c.canvas.width; k.height = c.canvas.height; k.getContext('2d').drawImage(c.canvas, 0, 0); return k; }); }
+function a0() { act.under = Ink.targets(act.s, ctx).map(c => { const k = document.createElement('canvas'); k.width = c.canvas.width; k.height = c.canvas.height; k.getContext('2d').drawImage(c.canvas, 0, 0); return k; }); }
 function redo1(pts) {
   const { w, h } = Ink.sizeOf(page()); act.s.pts = pts;
-  [ctx.hl, ctx.ink].forEach((c, i) => { c.clearRect(0, 0, w, h); c.drawImage(act.under[i], 0, 0, w, h); });
-  Ink.stroke(act.s, ctx.hl, ctx.ink);
+  Ink.targets(act.s, ctx).forEach((c, i) => { c.clearRect(0, 0, w, h); c.drawImage(act.under[i], 0, 0, w, h); });
+  Ink.stroke(act.s, ctx);
 }
 function drawFixed([x, y]) { // regla: paralela al ángulo elegido, pase por donde pase el trazo
   const r = prefs.angle * Math.PI / 180, ux = Math.cos(r), uy = -Math.sin(r), [x0, y0] = act.fix, d = (x - x0) * ux + (y - y0) * uy;
@@ -246,7 +275,7 @@ function addPoint(e) {
   a.p += (p - a.p) * (a.pen ? .5 : .22); a.time = e.timeStamp;
   const r = v => Math.round(v * 100) / 100;
   P.push(r(x), r(y), r(a.p));
-  const i = P.length / 3 - 1; if (i > 0) for (const c of Ink.targets(a.s, ctx.hl, ctx.ink)) Ink.segment(c, a.s, i, false);
+  const i = P.length / 3 - 1; if (i > 0) for (const c of Ink.targets(a.s, ctx)) Ink.segment(c, a.s, i, false);
 }
 stage.addEventListener('pointermove', e => {
   if (touches.has(e.pointerId)) { touches.set(e.pointerId, local(e)); if (pinch) { doPinch(); return; } }
@@ -256,15 +285,9 @@ stage.addEventListener('pointermove', e => {
   else if (a.k === 'draw' && a.fig) dragFigure([x, y]);
   else if (a.k === 'draw') { waitHold(e); const c = e.getCoalescedEvents ? e.getCoalescedEvents() : []; (c.length ? c : [e]).forEach(addPoint); }
   else if (a.k === 'pan') { const p = local(e); view.x += p[0] - a.p[0]; view.y += p[1] - a.p[1]; a.p = p; view.fitted = false; applyView(); }
-  else if (a.k === 'move' || a.k === 'size') {
-    const dx = x - a.x, dy = y - a.y, o = a.o; if (!a.moved && Math.hypot(dx, dy) * view.z < 5) return; a.moved = true;
-    let d;
-    if (a.k === 'move') d = { x: o.x + dx, y: o.y + dy };
-    else if (o.t === 't') d = { w: Math.max(o.size * 2, o.w + dx) };
-    else { const f = Math.max(40 / Math.min(o.w, o.h), (o.w + dx) / o.w, (o.h + dy) / o.h); d = { w: o.w * f, h: o.h * f }; }
-    pages = withPage({ ...page(), items: patchItem(o.id, d) });
-    paint(o.t === 't' ? 'text' : 'base'); drawFrame();
-  }
+  else if (a.k === 'gmove' || a.k === 'gsize') dragSel(x, y);
+  else if (a.k === 'lasso') { const c = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const q of c.length ? c : [e]) a.path.push(toPage(q)); drawLoop(a.path); }
+  else if (a.k === 'width') { a.moved = true; pages = withPage({ ...page(), items: patchItem(a.o.id, { w: Math.max(a.o.size * 2, a.o.w + x - a.x) }) }); paint('text'); drawFrame(); }
 });
 function up(e) {
   touches.delete(e.pointerId); if (pinch && touches.size < 2) pinch = null;
@@ -274,19 +297,25 @@ function up(e) {
   if (a.k === 'draw') {
     const s = a.s, n = s.pts.length / 3;
     if (a.fix && Math.hypot(s.pts[0] - s.pts[3], s.pts[1] - s.pts[4]) < 2) return paint('ink'); // un toque con la regla no deja marca
-    if (!a.under) for (const c of Ink.targets(s, ctx.hl, ctx.ink)) Ink.segment(c, s, n - 1, true);
+    if (!a.under) for (const c of Ink.targets(s, ctx)) Ink.segment(c, s, n - 1, true);
     setItems([...page().items, s]); ui(); queueThumbs();
   } else if (a.k === 'tap') {
     const p = local(e); if (Math.hypot(p[0] - a.p[0], p[1] - a.p[1]) > 12) return;
-    const f = hit(a.x, a.y);
-    if (f && f.t === 't') { if (f.l !== page().active) activate(f.l); openEdit(f.id); } else if (!a.was) newText(a.x, a.y);
-  } else if (a.k === 'move' || a.k === 'size') {
-    if (a.moved) { undo.push(a.before); redo = []; queueSave(); ui(); queueThumbs(); }
-    else if (a.again && a.o.t === 't') openEdit(a.o.id);
+    if (prefs.tool === 'fill') return pour(a.x, a.y);
+    const f = inLayers(its => Pick.at(its.filter(i => i.t === 't'), a.x, a.y, reach()));
+    if (f) { if (f.l !== page().active) activate(f.l); openEdit(f.id); } else if (!a.was) newText(a.x, a.y);
+  } else if (a.k === 'gmove' || a.k === 'gsize') {
+    if (a.its) settle(a); else if (a.k === 'gmove') { const f = hit(a.x, a.y); if (one() && one().t === 't' && f === one()) openEdit(f.id); else select(f ? [f] : []); }
+  } else if (a.k === 'width') { if (a.moved) { undo.push(a.before); redo = []; queueSave(); ui(); queueThumbs(); } }
+  else if (a.k === 'pan' && a.tap) { const p = local(e); if (Math.hypot(p[0] - a.p0[0], p[1] - a.p0[1]) < 8) tapSelect(...a.tap); }
+  else if (a.k === 'lasso') {
+    drawLoop(null); if (Math.max(...a.path.map(p => Math.hypot(p[0] - a.x, p[1] - a.y))) * view.z < 8) return tapSelect(a.x, a.y);
+    const got = inLayers(its => Pick.byPath(its, a.path, reach(), Ink.sizeOf(page()))) || []; select(got);
+    if (!got.length) toast('Ahí no hay nada. Traza por encima de lo que quieras seleccionar, o rodéalo.');
   }
 }
 stage.addEventListener('pointerup', up); stage.addEventListener('pointercancel', up);
-function cancelAct() { const a = act; act = null; if (!a) return; clearTimeout(a.hold); if (a.before) ({ pages, cur } = a.before); if (a.k === 'draw') paint('ink'); else if (a.before) { paint(); drawFrame(); } }
+function cancelAct() { const a = act; act = null; if (!a) return; clearTimeout(a.hold); drawLoop(null); if (a.its) drop(); if (a.before) ({ pages, cur } = a.before); if (a.k === 'draw') paint('ink'); else if (a.before) { paint(); drawFrame(); } }
 const two = () => { const [a, b] = [...touches.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1 }; };
 function startPinch() { pinch = two(); }
 function doPinch() { if (touches.size < 2) return; const n = two(); view.x += n.x - pinch.x; view.y += n.y - pinch.y; zoomAt(n.x, n.y, n.d / pinch.d); pinch = n; }
@@ -303,7 +332,7 @@ function newText(x, y) {
   setItems([...page().items, it]); openEdit(it.id, true);
 }
 function openEdit(id, fresh) {
-  const it = item(id); editing = { id, before: fresh ? undo.pop() : snap(), text: it.text, fresh }; sel = id;
+  const it = item(id); editing = { id, before: fresh ? undo.pop() : snap(), text: it.text, fresh }; sels = [id];
   ta.hidden = false; ta.value = it.text; styleEdit(); paint('text'); ta.focus({ preventScroll: true });
   if (matchMedia('(pointer:coarse)').matches) { const top = view.y + it.y * view.z, H = stage.clientHeight; if (top > H * .3) { editing.refit = view.fitted; view.y += H * .2 - top; view.fitted = false; applyView(); } } // sitio para el teclado
   ui();
@@ -316,14 +345,14 @@ function styleEdit() {
 ta.addEventListener('input', () => { liveItems(patchItem(editing.id, { text: ta.value })); styleEdit(); });
 function closeEdit() {
   if (!editing) return; const e = editing, it = item(e.id); editing = null; ta.hidden = true; ta.blur();
-  if (it && !it.text.trim()) { liveItems(page().items.filter(i => i.id !== e.id)); sel = null; if (!e.fresh) { undo.push(e.before); redo = []; } }
+  if (it && !it.text.trim()) { liveItems(page().items.filter(i => i.id !== e.id)); sels = []; if (!e.fresh) { undo.push(e.before); redo = []; } }
   else if (e.fresh || e.changed || it.text !== e.text) { undo.push(e.before); redo = []; }
-  if (prefs.tool !== 'move') sel = null;
+  if (prefs.tool !== 'lasso') sels = [];
   if (e.refit) fit(); // la hoja vuelve a su sitio al cerrar el teclado
   paint('text'); ui(); queueThumbs();
 }
 function styleText(d) { // cambia el texto que se edita o el seleccionado
-  const id = editing ? editing.id : sel, it = id && item(id); if (!it || it.t !== 't') return;
+  const id = editing ? editing.id : sels.length === 1 && sels[0], it = id && item(id); if (!it || it.t !== 't') return;
   if (editing) { editing.changed = true; liveItems(patchItem(id, d)); styleEdit(); }
   else if (styleText.last === id + Object.keys(d) && performance.now() - styleText.at < 800) liveItems(patchItem(id, d));
   else setItems(patchItem(id, d));
@@ -346,21 +375,22 @@ async function addPhoto(file) {
   const { w, h } = Ink.sizeOf(page()), k = Math.min(w * .6 / c.width, h * .5 / c.height), iw = c.width * k, ih = c.height * k, off = page().items.filter(i => i.t === 'i').length % 6 * 22;
   if (layer().hidden) setLayer(page().active, { hidden: false });
   const it = { id: uid(), l: page().active, t: 'i', asset, x: (w - iw) / 2 + off, y: (h - ih) / 2 + off, w: iw, h: ih, r: 0 };
-  setItems([...page().items, it]); setTool('move'); sel = it.id; paint('base'); ui(); queueThumbs();
+  setItems([...page().items, it]); setTool('lasso'); sels = [it.id]; paint('base'); ui(); queueThumbs();
 }
 addEventListener('paste', e => { if (!board || document.activeElement === ta) return; for (const f of e.clipboardData.files) addPhoto(f); });
 stage.addEventListener('dragover', e => e.preventDefault());
 stage.addEventListener('drop', e => { e.preventDefault(); for (const f of e.dataTransfer.files) addPhoto(f); });
 
 /* ---------- Barra de herramientas ---------- */
+function frameAt(b) { Object.assign($('frame').style, { left: b.x + 'px', top: b.y + 'px', width: b.w + 'px', height: b.h + 'px' }); }
 function drawFrame() {
-  const it = sel && !editing && item(sel), f = $('frame'); f.hidden = !it; if (!it) return;
-  Object.assign(f.style, { left: it.x + 'px', top: it.y + 'px', width: it.w + 'px', height: (it.t === 't' ? Ink.textBox(it).h : it.h) + 'px' });
+  const its = editing ? [] : picked(); $('frame').hidden = !its.length; if (!its.length) return;
+  $('gripW').hidden = !(one() && one().t === 't'); frameAt(Pick.union(its));
 }
-function setTool(t) { closeEdit(); prefs.tool = t; if (t !== 'move') sel = null; savePrefs(); ui(); }
+function setTool(t) { closeEdit(); prefs.tool = t; if (t !== 'lasso') sels = []; savePrefs(); ui(); }
 function drawTools() {
   const b = (t, name, html, cls) => `<button class="${cls}" data-tool="${t}" aria-label="${name}" title="${name}" aria-pressed="${prefs.tool === t}">${html}</button>`;
-  const html = Object.keys(TOOLS).map(t => b(t, TOOLS[t].name, penSvg(t, esc(prefs.color[t] || '#fff')), 'pen')).join('') + '<hr>' + b('text', 'Texto', I.text, 'kit') + b('photo', 'Añadir foto', I.photo, 'kit') + b('move', 'Mover', I.move, 'kit') + `<button class="kit" data-tool="ruler" aria-label="Regla" title="Regla" aria-pressed="${prefs.ruler}">${I.ruler}</button>`;
+  const html = Object.keys(TOOLS).map(t => b(t, TOOLS[t].name, penSvg(t, esc(prefs.color[t] || '#fff')), 'pen')).join('') + b('lasso', 'Seleccionar', penSvg('lasso'), 'pen') + '<hr><div id="kits">' + b('fill', 'Cubo de relleno', bucketSvg(prefs.color.fill), 'kit') + b('text', 'Texto', I.text, 'kit') + b('photo', 'Añadir foto', I.photo, 'kit') + `<button class="kit" data-tool="ruler" aria-label="Regla" title="Regla" aria-pressed="${prefs.ruler}">${I.ruler}</button></div>`;
   if (drawTools.h !== html) $('tools').innerHTML = drawTools.h = html;
 }
 $('tools').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.tool === 'ruler') return toggleRuler(); b.dataset.tool === 'photo' ? $('file').click() : setTool(b.dataset.tool); };
@@ -372,17 +402,20 @@ function drawRuler() {
 }
 $('rAngle').oninput = e => setAngle(+e.target.value); $('rNum').oninput = e => setAngle(+e.target.value); $('rNum').onblur = drawRuler; $('rNum').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 $('rLess').onclick = () => setAngle(prefs.angle - 1); $('rMore').onclick = () => setAngle(prefs.angle + 1); $('rQuick').onclick = e => { if (e.target.dataset.a) setAngle(+e.target.dataset.a); };
-const swatches = (list, val) => `<div class="sw">${list.map(([c, n]) => `<button data-color="${c}" aria-label="${n}" title="${n}" aria-pressed="${c === val}"><i style="background:${c}"></i></button>`).join('')}<label class="any" title="Otro color" aria-pressed="${!list.some(c => c[0] === val)}"><i></i><input type="color" id="anyColor" aria-label="Otro color" value="${esc(val)}"></label></div>`;
+const swatches = (list, val) => `<div class="sw">${list.map(([c, n]) => `<button data-color="${c}" aria-label="${n}" title="${n}" aria-pressed="${c === val}"><i style="background:${c}"></i></button>`).join('')}<label class="any" title="Otro color" aria-pressed="${!!val && !list.some(c => c[0] === val)}"><i></i><input type="color" id="anyColor" aria-label="Otro color" value="${esc(val || '#888888')}"></label></div>`;
 const slider = (min, max, val) => `<div class="size"><em><i></i></em><input type="range" id="size" aria-label="Grosor o tamaño" min="${min}" max="${max}" step="${max < 20 ? .5 : 1}" value="${val}"></div>`;
 const fonts = val => `<div class="seg">${Object.entries(FONTS).map(([k, f]) => `<button data-font="${k}" style='font-family:${f.css}' aria-pressed="${k === val}">${f.name}</button>`).join('')}</div>`;
 function drawOpts() {
-  const t = prefs.tool, o = $('opts'), it = sel && item(sel); let h;
+  const t = prefs.tool, o = $('opts'), its = editing ? [item(editing.id)] : picked(), it = its.length === 1 ? its[0] : null; let h;
   if (t === 'eraser') h = slider(TOOLS.eraser.min, TOOLS.eraser.max, prefs.size.eraser) + '<button class="act" data-do="clear">' + (page().layers.length > 1 ? 'Vaciar capa' : 'Vaciar hoja') + '</button>';
   else if (isDraw(t)) h = swatches(t === 'hl' ? HL : COLORS, prefs.color[t]) + slider(TOOLS[t].min, TOOLS[t].max, prefs.size[t]);
-  else if (it && it.t === 't') h = swatches(COLORS, it.color) + slider(16, 120, it.size) + fonts(it.font) + (t === 'move' && !editing ? '<button class="act" data-do="edit">Editar</button><button class="act" data-do="del">Eliminar</button>' : '');
+  else if (it && it.t === 't') h = swatches(COLORS, it.color) + slider(16, 120, it.size) + fonts(it.font) + (t === 'lasso' && !editing ? '<button class="act" data-do="edit">Editar</button><button class="act" data-do="dup">Duplicar</button><button class="act" data-do="del">Eliminar</button>' : '');
   else if (t === 'text') h = swatches(COLORS, prefs.color.text) + slider(16, 120, prefs.size.text) + fonts(prefs.font);
-  else if (it) h = '<button class="act" data-do="turn">Girar</button><button class="act" data-do="dup">Duplicar</button><button class="act" data-do="del">Eliminar</button>';
-  else h = '<p>Toca un texto o una foto para moverlo, cambiar su tamaño o eliminarlo.</p>';
+  else if (t === 'fill') h = swatches(FILLS, prefs.color.fill) + '<p>Toca dentro de una figura para rellenarla.</p>';
+  else if (its.length) {
+    const col = its.filter(i => i.color), all = col.length && col.every(i => i.color === col[0].color) ? col[0].color : '';
+    h = (col.length ? swatches(col.every(i => i.tool === 'hl') ? HL : col.every(i => i.t === 'f') ? FILLS : COLORS, all) : '') + (it && it.t === 'i' ? '<button class="act" data-do="turn">Girar</button>' : '') + '<button class="act" data-do="dup">Duplicar</button><button class="act" data-do="del">Eliminar</button>';
+  } else h = '<p>Traza por encima de algo o rodéalo. Arrástralo para moverlo, o tira de la esquina para cambiar el tamaño.</p>';
   o.innerHTML = h; dot();
 }
 function dot() { const s = $('size'), i = $('opts').querySelector('em i'); if (!s) return; const d = clamp(s.value * (prefs.tool in TOOLS ? Math.max(view.z, .5) : .4), 2, 34); i.style.width = i.style.height = d + 'px'; }
@@ -392,28 +425,40 @@ $('opts').onclick = e => {
   if (d.color) setColor(d.color);
   if (d.font) { prefs.font = d.font; savePrefs(); styleText({ font: d.font }); drawOpts(); }
   if (d.do === 'clear') { const rest = page().items.filter(i => i.l !== page().active); if (rest.length < page().items.length) { setItems(rest); paint(); ui(); queueThumbs(); toast(page().layers.length > 1 ? 'Capa vaciada' : 'Hoja vaciada', 'Deshacer', () => travel(undo, redo)); } }
-  if (d.do === 'edit') openEdit(sel);
+  if (d.do === 'edit') openEdit(sels[0]);
   if (d.do === 'del') delSel();
-  if (d.do === 'dup') { const n = { ...item(sel), id: uid() }; n.x += 24; n.y += 24; setItems([...page().items, n]); sel = n.id; paint('base'); ui(); queueThumbs(); }
-  if (d.do === 'turn') { const i = item(sel); setItems(patchItem(sel, { r: (i.r + 1) % 4, w: i.h, h: i.w, x: i.x + (i.w - i.h) / 2, y: i.y + (i.h - i.w) / 2 })); paint('base'); ui(); queueThumbs(); }
+  if (d.do === 'dup') { const all = Ink.itemsOf(page(), layer()), n = picked().map(i => ({ ...Pick.transform(Pick.carry(all, i), { dx: 24, dy: 24 }), id: uid() })); setItems([...page().items, ...n]); sels = n.map(i => i.id); paint('mine'); ui(); queueThumbs(); }
+  if (d.do === 'turn') { const i = one(); setItems(patchItem(i.id, { r: (i.r + 1) % 4, w: i.h, h: i.w, x: i.x + (i.w - i.h) / 2, y: i.y + (i.h - i.w) / 2 })); paint('base'); ui(); queueThumbs(); }
 };
 function setColor(c, keep) {
-  prefs.color[isDraw(prefs.tool) ? prefs.tool : 'text'] = c; savePrefs(); styleText({ color: c }); drawTools(); if (!keep) drawOpts();
+  if (sels.length && !editing) { recolor(c); if (!keep) drawOpts(); return; }
+  prefs.color[isDraw(prefs.tool) || prefs.tool === 'fill' ? prefs.tool : 'text'] = c; savePrefs(); if (editing) styleText({ color: c }); drawTools(); if (!keep) drawOpts();
+}
+function recolor(c) { // elegir en la rueda de color manda muchos cambios seguidos: cuentan como uno
+  const items = page().items.map(i => sels.includes(i.id) && i.color ? { ...i, color: c } : i), key = sels.join();
+  if (recolor.key === key && performance.now() - recolor.at < 800) liveItems(items); else setItems(items);
+  recolor.key = key; recolor.at = performance.now(); paint('mine'); $('undo').disabled = false; $('redo').disabled = !redo.length; queueThumbs();
+}
+function pour(x, y) {
+  const { w, h } = Ink.sizeOf(page()); if (x < 0 || y < 0 || x >= w || y >= h) return; const S = 1.5;
+  const p = { ...page(), bg: 'blank', items: page().items.filter(i => i.t !== 't' && i.tool !== 'hl') }, c = Ink.compose(p, S, bitmaps);
+  const paths = Bucket.region(c.getContext('2d').getImageData(0, 0, c.width, c.height), S, x, y); if (!paths) return;
+  setItems([...page().items, { id: uid(), l: page().active, t: 'f', color: prefs.color.fill, paths }]); paint('ink'); ui(); queueThumbs();
 }
 $('opts').addEventListener('input', e => {
   if (e.target.id === 'anyColor') setColor(e.target.value, true);
   if (e.target.id === 'size') { const v = +e.target.value; prefs.size[isDraw(prefs.tool) ? prefs.tool : 'text'] = v; savePrefs(); dot(); if (!isDraw(prefs.tool)) styleText({ size: v }); }
 });
 $('opts').addEventListener('change', e => { if (e.target.id === 'anyColor') drawOpts(); });
-function delSel() { if (!sel) return; const t = item(sel).t; setItems(page().items.filter(i => i.id !== sel)); sel = null; paint(t === 't' ? 'text' : 'base'); ui(); queueThumbs(); }
+function delSel() { if (!sels.length) return; setItems(page().items.filter(i => !sels.includes(i.id))); sels = []; paint('mine'); ui(); queueThumbs(); }
 
 /* ---------- Hojas ---------- */
-function goTo(i) { if (i < 0 || i >= pages.length) return; closeEdit(); const o = page().o; cur = i; sel = null; matchInk(); refresh(true); }
+function goTo(i) { if (i < 0 || i >= pages.length) return; closeEdit(); const o = page().o; cur = i; sels = []; matchInk(); refresh(true); }
 function matchInk() { // tinta negra en pizarra oscura no se vería, ni blanca en papel
-  const dark = !!PAPERS[page().paper].dark; for (const k in prefs.color) if (k !== 'hl' && prefs.color[k] === (dark ? BLACK : WHITE)) prefs.color[k] = dark ? WHITE : BLACK; savePrefs();
+  const dark = !!PAPERS[page().paper].dark; for (const k in prefs.color) if (k !== 'hl' && k !== 'fill' && prefs.color[k] === (dark ? BLACK : WHITE)) prefs.color[k] = dark ? WHITE : BLACK; savePrefs();
 }
-function addPage(o, bg, g) { closeEdit(); const n = [...pages]; n.splice(cur + 1, 0, { ...newPage(o, page()), bg, g }); commit(n, cur + 1); sel = null; refresh(true); }
-function delPage() { if (pages.length < 2) return; closeEdit(); commit(pages.filter((_, i) => i !== cur), Math.max(0, cur - (cur === pages.length - 1 ? 1 : 0))); sel = null; refresh(true); toast('Hoja eliminada', 'Deshacer', () => travel(undo, redo)); }
+function addPage(o, bg, g) { closeEdit(); const n = [...pages]; n.splice(cur + 1, 0, { ...newPage(o, page()), bg, g }); commit(n, cur + 1); sels = []; refresh(true); }
+function delPage() { if (pages.length < 2) return; closeEdit(); commit(pages.filter((_, i) => i !== cur), Math.max(0, cur - (cur === pages.length - 1 ? 1 : 0))); sels = []; refresh(true); toast('Hoja eliminada', 'Deshacer', () => travel(undo, redo)); }
 $('prev').onclick = () => goTo(cur - 1); $('next').onclick = () => goTo(cur + 1); $('plus').onclick = () => askPage(page().o); $('fit').onclick = fit;
 $('addRow').onclick = e => { const b = e.target.closest('button'); if (b) askPage(b.dataset.add); };
 $('count').onclick = () => { const o = $('pages').classList.toggle('open'); $('count').setAttribute('aria-expanded', o); drawThumbs(); };
@@ -432,19 +477,19 @@ function drawLayers() {
     const li = document.createElement('li'), on = l.id === p.active; if (on) li.setAttribute('aria-current', 'true'); if (l.hidden) li.className = 'off';
     const row = document.createElement(on ? 'div' : 'button'); row.className = 'pickL'; row.append(Ink.compose(p, .12, bitmaps, [{ ...l, hidden: false }]));
     if (on) { const f = document.createElement('input'); f.value = l.name; f.maxLength = 40; f.setAttribute('aria-label', 'Nombre de la capa'); f.onchange = () => { const v = f.value.trim(); v ? setLayer(l.id, { name: v }) : f.value = l.name; $('undo').disabled = !undo.length; }; f.onkeydown = e => { if (e.key === 'Enter') f.blur(); }; row.append(f); }
-    else { const s = document.createElement('span'); s.textContent = l.name; row.append(s); row.onclick = () => { closeEdit(); sel = null; activate(l.id); ui(); }; }
-    li.append(btn('eye', l.hidden ? I.noeye : I.eye, (l.hidden ? 'Mostrar ' : 'Ocultar ') + l.name, () => { closeEdit(); sel = null; setLayer(l.id, { hidden: !l.hidden }); refresh(); }), row);
+    else { const s = document.createElement('span'); s.textContent = l.name; row.append(s); row.onclick = () => { closeEdit(); sels = []; activate(l.id); ui(); }; }
+    li.append(btn('eye', l.hidden ? I.noeye : I.eye, (l.hidden ? 'Mostrar ' : 'Ocultar ') + l.name, () => { closeEdit(); sels = []; setLayer(l.id, { hidden: !l.hidden }); refresh(); }), row);
     if (on && n > 1) {
       const a = document.createElement('div'); a.className = 'actL';
       a.append(btn('', I.left, 'Subir capa', () => reorder(i, i + 1), i === n - 1), btn('', I.lower, 'Bajar capa', () => reorder(i, i - 1), i === 0), btn('', I.bin, 'Eliminar capa', () => {
-        closeEdit(); sel = null; const ls = p.layers.filter(x => x !== l); commit(withPage({ ...page(), layers: ls, active: ls[Math.max(0, i - 1)].id, items: page().items.filter(x => x.l !== l.id) })); refresh(); toast('Capa eliminada', 'Deshacer', () => travel(undo, redo));
+        closeEdit(); sels = []; const ls = p.layers.filter(x => x !== l); commit(withPage({ ...page(), layers: ls, active: ls[Math.max(0, i - 1)].id, items: page().items.filter(x => x.l !== l.id) })); refresh(); toast('Capa eliminada', 'Deshacer', () => travel(undo, redo));
       })); li.append(a);
     }
     return li;
   }).reverse());
 }
 $('addLayer').onclick = () => {
-  closeEdit(); sel = null; const p = page(), ls = [...p.layers], id = uid(); let k = ls.length + 1; while (ls.some(l => l.name === 'Capa ' + k)) k++;
+  closeEdit(); sels = []; const p = page(), ls = [...p.layers], id = uid(); let k = ls.length + 1; while (ls.some(l => l.name === 'Capa ' + k)) k++;
   ls.splice(layerAt() + 1, 0, { id, name: 'Capa ' + k }); commit(withPage({ ...p, layers: ls, active: id })); refresh();
 };
 $('layerBtn').onclick = () => { closeEdit(); const m = $('layerMenu'), show = m.hidden; closePanels(true); m.hidden = !show; $('layerBtn').setAttribute('aria-expanded', show); drawLayers(); };
@@ -513,10 +558,10 @@ $('pdf').onclick = async () => {
 /* ---------- Teclado ---------- */
 addEventListener('keydown', e => {
   if (!board) return; const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range';
-  if (e.key === 'Escape') { if (editing) return closeEdit(); closePanels(true); sel = null; ui(); return; }
+  if (e.key === 'Escape') { if (editing) return closeEdit(); closePanels(true); sels = []; ui(); return; }
   if (typing) return; const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { e.preventDefault(); k === 'y' || e.shiftKey ? travel(redo, undo) : travel(undo, redo); }
-  else if ((k === 'delete' || k === 'backspace') && sel) delSel();
+  else if ((k === 'delete' || k === 'backspace') && sels.length) delSel();
   else if (k === 'pagedown') goTo(cur + 1); else if (k === 'pageup') goTo(cur - 1);
 });
 
@@ -526,7 +571,7 @@ async function openBoard(id, at = 0) {
   const ps = (await Promise.all(b.pageIds.map(i => Store.get('pages', i)))).filter(Boolean); if (!ps.length) ps.push(newPage('p')); ps.forEach((p, i) => ps[i] = withLayers(p));
   await loadAssets(ps); await Ink.loadFonts();
   saved.clear(); ps.forEach(p => saved.set(p.id, p));
-  board = b; pages = ps; cur = clamp(at, 0, ps.length - 1); undo = []; redo = []; sel = null;
+  board = b; pages = ps; cur = clamp(at, 0, ps.length - 1); undo = []; redo = []; sels = [];
   $('home').hidden = true; $('editor').hidden = false; $('name').value = b.name; drawRuler(); matchInk(); refresh(true);
 }
 async function home() {
