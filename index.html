@@ -39,6 +39,7 @@
     <button id="sheetBtn" aria-label="Tipo de hoja" aria-expanded="false"></button>
     <button id="save"></button>
     <button id="pdf"><span>PDF</span></button>
+    <nav id="tabs" aria-label="Pizarras abiertas" hidden></nav>
   </header>
   <aside id="pages" aria-label="Hojas">
     <div id="pagesTop"><span>Hojas</span><button id="pagesFold" aria-label="Minimizar las hojas" title="Minimizar las hojas"></button></div>
@@ -47,7 +48,7 @@
     <div id="addRow"><button data-add="p" aria-label="Añadir hoja vertical" title="Añadir hoja vertical" data-drop="new" data-v="p"><i class="sheet p"></i>+ Vertical</button><button data-add="l" aria-label="Añadir hoja horizontal" title="Añadir hoja horizontal" data-drop="new" data-v="l"><i class="sheet l"></i>+ Horizontal</button></div>
   </aside>
   <div id="panes">
-  <div id="other" data-drop="page" hidden><div id="oPage"><canvas id="oPic"></canvas><div id="oNotes"></div></div><div id="oBar"><span id="oNum"></span><button id="oMin" aria-label="Minimizar" title="Minimizar"></button><button id="oClose" aria-label="Cerrar" title="Cerrar"></button></div></div>
+  <div id="other" data-drop="page" hidden><div id="oPage"><canvas id="oPic"></canvas><div id="oNotes"></div></div><div id="oBar"><button id="oNum"></button><button id="oMin" aria-label="Minimizar" title="Minimizar"></button><button id="oClose" aria-label="Cerrar" title="Cerrar"></button></div></div>
   <div id="stage">
     <div id="page">
       <canvas id="cBelow"></canvas><canvas id="cBase"></canvas><canvas id="cFill"></canvas><canvas id="cHl"></canvas><canvas id="cInk"></canvas><canvas id="cText"></canvas><canvas id="cGlass"></canvas><canvas id="cAbove"></canvas><canvas id="cSel" hidden></canvas>

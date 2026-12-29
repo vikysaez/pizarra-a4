@@ -229,7 +229,7 @@ dialog::backdrop{background:#0008}#ask p{margin:0 0 18px}#ask div{display:flex;g
 #other[hidden]{display:none}#stage{order:1}#other{order:2;cursor:pointer}#panes.flip #other{order:0}
 #panes.two{gap:6px}#panes.two #stage{box-shadow:inset 0 0 0 3px var(--chalk)}
 #oPage{position:absolute;left:0;top:0;transform-origin:0 0;box-shadow:0 8px 0 var(--board2)}#oPic{position:absolute;inset:0;width:100%;height:100%}#oPage,#oPage *{pointer-events:none}
-#oBar{position:absolute;left:50%;bottom:10px;translate:-50% 0;display:flex;align-items:center;max-width:calc(100% - 16px);padding:0 4px 0 16px;border-radius:24px;background:var(--bar);cursor:default}#oBar button{flex:none;width:44px;height:44px;display:grid;place-items:center}
+#oBar{position:absolute;left:50%;bottom:10px;translate:-50% 0;display:flex;align-items:center;max-width:calc(100% - 16px);padding:0 4px 0 6px;border-radius:24px;background:var(--bar);cursor:default}#oBar button{flex:none;width:44px;height:44px;display:grid;place-items:center}
 #oNum{font-size:15px;font-weight:500;padding-right:4px}
 #other.over{outline:4px solid var(--chalk);outline-offset:-4px}
 #sideBtns{position:absolute;left:6px;bottom:calc(10px + var(--sb,0px));display:grid;gap:8px}
@@ -282,3 +282,11 @@ dialog::backdrop{background:#0008}#ask p{margin:0 0 18px}#ask div{display:flex;g
 @media(max-width:480px){#sideBtns #swapBtn.wide{width:44px;padding:0;display:grid}#swapBtn.wide span{display:none}}
 @media(max-width:599px){#caseMenu{right:8px;bottom:calc(124px + env(safe-area-inset-bottom,0px))}}
 @media(max-width:599px){#stage:has(#swapBtn:not([hidden])) #miniBar{max-width:calc(100% - 104px)}}
+
+/* Pestañas de las pizarras abiertas */
+#oBar #oNum{flex:0 1 auto;width:auto;display:flex;align-items:center;gap:4px;padding:0 6px 0 10px}#oNum i{flex:none}#oNum i svg{width:16px;height:16px}
+#top{flex-wrap:wrap}#top #name{flex:1 1 0;width:0}#tabs{flex:1 0 100%;display:flex;gap:6px;overflow-x:auto;padding:4px 2px 2px 4px;scrollbar-width:none}
+.tab{flex:0 1 auto;min-width:108px;max-width:220px;display:flex;align-items:center;border:1px solid var(--line);border-radius:12px}.tab.on{background:var(--chalk);color:#17211d;border-color:transparent}.tab.also{border:2px solid var(--chalk)}
+#top .tab .go{flex:1;width:auto;display:block;text-align:left;padding:0 0 0 14px;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#top .tab button{height:40px}#top .tab button:last-child{width:38px}
+#top #tabs>button{position:sticky;right:0;flex:none;width:40px;height:42px;background:var(--bar);border-radius:12px}
+#tabs{scroll-padding:0 48px 0 0}

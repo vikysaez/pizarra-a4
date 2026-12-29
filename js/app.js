@@ -152,7 +152,7 @@ function ui() {
   $('prev').disabled = cur === 0; $('next').disabled = cur === pages.length - 1;
   $('count').textContent = `${cur + 1} de ${pages.length}`;
   $('editor').classList.toggle('mini', prefs.dockMin); $('editor').classList.toggle('busy', !!(editing || noteEdit || note || sels.length || optsOpen)); $('editor').classList.toggle('nopages', prefs.pagesMin);
-  drawOther(); drawNotes(); drawFrame(); drawTools(); drawOpts(); if (!$('sheetMenu').hidden) drawMenu();
+  drawOther(); drawTabs(); drawNotes(); drawFrame(); drawTools(); drawOpts(); if (!$('sheetMenu').hidden) drawMenu();
 }
 
 /* ---------- Vista: zoom y desplazamiento ---------- */
@@ -178,9 +178,44 @@ const near = () => (pages[cur + 1] || pages[cur - 1] || {}).id || null;
 // guest: otra pizarra entera en la otra mitad, con sus hojas y su deshacer. Al tocarla, se intercambia con la activa.
 let guest = null, parked = false; const otherPage = () => guest ? guest.pages[guest.cur] : pages[numOf(other)];
 function swapSide() { $('panes').classList.toggle('flip'); const v = { ...view }; Object.assign(view, ov); Object.assign(ov, v); }
+// Pizarras abiertas: tabs es su orden en las pestañas; las que no se ven (ni activa ni en la otra mitad) esperan en shelf con su estado.
+let tabs = []; const shelf = new Map();
+const iconBtn = (icon, label, fn) => { const b = mk('button'); b.innerHTML = icon; b.title = label; b.setAttribute('aria-label', label); b.onclick = fn; return b; };
+const grab = () => ({ board, pages, cur, undo, redo, saved, shown, last }), wear = g => { ({ board, pages, cur, undo, redo, saved, shown, last } = g); sels = []; cutSel = null; note = null; $('toast').hidden = true; $('name').value = board.name; tint(board.folder); drawSave(); matchInk(); };
+const leave = () => { if (document.activeElement === $('name')) $('name').blur(); closeEdit(); closePanels(true); flush(); };
+async function obtain(id) { // de las abiertas o de lo guardado
+  const g = shelf.get(id); if (g) return g; const n = await loadBoard(id); return n && { ...n, cur: 0, undo: [], redo: [], saved: new Map(n.pages.map(p => [p.id, p])), shown: null, last: null };
+}
+const addTab = id => { if (!tabs.includes(id)) { tabs.push(id); loadFile(id); } };
+async function showTab(id) { // en la mitad en la que se está
+  if (!board || id === board.id) return; if (guest && guest.board.id === id) { swapBoard(); if (parked) { view.fitted = true; fit(); } return; }
+  const me = board.id, g = await obtain(id); if (!g || !board || board.id !== me || guest && guest.board.id === id) return;
+  leave(); shelf.set(me, grab()); shelf.delete(id); if (other) { other = null; parked = false; } wear(g); addTab(id); view.fitted = true; refresh(true);
+}
+async function setGuest(id) { // en la otra mitad
+  const me = board && board.id; if (!me || id === me) return; const g = await obtain(id); if (!g || !board || board.id !== me || guest && guest.board.id === id) return;
+  if (guest) shelf.set(guest.board.id, guest); shelf.delete(id); other = null; guest = g; addTab(id); setSplit();
+}
+function closeTab(id) {
+  if (tabs.length < 2) return; const i = tabs.indexOf(id), bye = o => autoSave(o.board, o.pages);
+  if (shelf.has(id)) { bye(shelf.get(id)); shelf.delete(id); }
+  else if (guest && guest.board.id === id) { bye(guest); guest = null; setSplit(); }
+  else { leave(); bye(grab()); if (guest) { const g = guest; guest = null; wear(g); } else { const n = tabs[i + 1] || tabs[i - 1]; wear(shelf.get(n)); shelf.delete(n); other = null; } setSplit(); refresh(true); }
+  tabs = tabs.filter(t => t !== id); drawTabs();
+}
+function drawTabs() {
+  const box = $('tabs'); box.hidden = !board || tabs.length < 2; if (box.hidden) { box.textContent = ''; return; } const at = box.scrollLeft; let on;
+  box.replaceChildren(...tabs.flatMap(id => {
+    const o = openOf(id); if (!o) return []; const n = o.board.name || 'Sin nombre', d = mk('div', 'tab' + (guest === o ? ' also' : '')), b = mk('button', 'go', n), x = iconBtn(I.x, `Cerrar «${n}»`, () => closeTab(id)); b.title = n; b.onclick = () => showTab(id); if (id === board.id) { b.setAttribute('aria-current', 'true'); d.classList.add('on'); on = d; } d.append(b, x); return [d];
+  }), iconBtn(I.plus, 'Abrir otra pizarra', () => pickBoard(showTab)));
+  box.scrollLeft = at; if (on && drawTabs.at !== board.id) { drawTabs.at = board.id; on.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+}
+function changeOther() { // tocar el nombre de la otra mitad
+  const now = guest && guest.board.id, its = tabs.filter(t => t !== board.id && t !== now).map(t => [openOf(t).board.name || 'Sin nombre', () => setGuest(t)]);
+  menu('¿Qué pones en esta mitad?', [...its, ['Otra pizarra…', () => pickBoard(setGuest)], guest ? ['Otra hoja de «' + (board.name || 'Sin nombre') + '»', twoPages] : null]);
+}
 function swapBoard(quiet) {
-  if (document.activeElement === $('name')) $('name').blur(); closeEdit(); flush(); const g = guest; guest = { board, pages, cur, undo, redo, saved, shown, last }; ({ board, pages, cur, undo, redo, saved, shown, last } = g);
-  sels = []; cutSel = null; note = null; $('toast').hidden = true; $('name').value = board.name; tint(board.folder); drawSave(); swapSide(); matchInk(); if (!quiet) { refresh(); applyView(); }
+  if (document.activeElement === $('name')) $('name').blur(); closeEdit(); flush(); const g = guest; guest = grab(); wear(g); swapSide(); if (!quiet) { refresh(); applyView(); }
 }
 const toOther = () => guest ? swapBoard() : goTo(numOf(other));
 function track() { // al cambiar de hoja: recuerda la anterior; dice si se ha pasado a la del otro lado
@@ -196,35 +231,32 @@ function drawOther() {
   if (back) { wb.innerHTML = I.swap; wb.append(mk('span', '', open ? n : numOf(last) + 1)); wb.title = open ? `Abrir «${n}» sola` : 'Volver a la hoja ' + (numOf(last) + 1); wb.setAttribute('aria-label', wb.title); }
   if (!on) { drawOther.p = null; $('oPic').width = 1; return; }
   const p = otherPage(); if (!p) return; if (ov.fitted) fitTo(ov, p, $('other')); const { w, h } = Ink.sizeOf(p), el = $('oPage'), k = Math.min(RES, Math.ceil(ov.z * devicePixelRatio * 4) / 4);
-  el.style.cssText = `width:${w}px;height:${h}px;transform:translate(${ov.x}px,${ov.y}px) scale(${ov.z});--inv:${1 / ov.z}`; $('other').dataset.v = guest ? 'guest' : numOf(other); $('oNum').textContent = n;
+  el.style.cssText = `width:${w}px;height:${h}px;transform:translate(${ov.x}px,${ov.y}px) scale(${ov.z});--inv:${1 / ov.z}`; $('other').dataset.v = guest ? 'guest' : numOf(other); $('oNum').firstChild.data = n; $('oNum').title = 'Cambiar lo que hay en esta mitad';
   if (drawOther.p === p && drawOther.k === k) return; drawOther.p = p; drawOther.k = k;
   const c = Ink.compose(p, k, bitmaps), o = $('oPic'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0);
   $('oNotes').replaceChildren(...(p.notes || []).map(n => { const e = noteShell(n); styleNote(e, n); return e; }));
 }
 function setSplit() { parked = false; view.fitted = ov.fitted = true; $('panes').className = ''; ui(); fit(); drawOther(); drawThumbs(); }
 function twoPages() {
-  if (pages.length < 2) return toast('Hace falta otra hoja', 'Añadir', () => { if (board && !guest) { addPage(page().o, page().bg, page().g); twoPages(); } });
-  other = hasPage(last) && last !== page().id ? last : near(); setSplit();
+  if (pages.length < 2) return toast('Hace falta otra hoja', 'Añadir', () => { if (board) { addPage(page().o, page().bg, page().g); twoPages(); } });
+  if (guest) { shelf.set(guest.board.id, guest); guest = null; } other = hasPage(last) && last !== page().id ? last : near(); setSplit();
 }
 $('splitBtn').onclick = () => {
   closeEdit(); closePanels(); if (other || guest) return park(!parked);
-  menu('Dividir la pantalla', [['Dos hojas de esta pizarra', twoPages], ['Esta y otra pizarra…', pickBoard]]);
+  menu('Dividir la pantalla', [['Dos hojas de esta pizarra', twoPages], ...tabs.filter(t => t !== board.id).map(t => [`Esta y «${openOf(t).board.name || 'Sin nombre'}»`, () => setGuest(t)]), ['Esta y otra pizarra…', () => pickBoard(setGuest)]]);
 };
-async function pickBoard() { // las pizarras, colocadas en sus carpetas
-  const me = board.id; await flush(); const list = (await Store.all('boards')).filter(b => b.id !== me).sort((a, b) => b.updated - a.updated), its = []; if (!list.length) return toast('Todavía no hay otra pizarra. Créala desde el inicio');
+async function pickBoard(open) { // las pizarras, colocadas en sus carpetas
+  const me = board.id; await flush(); const list = (await Store.all('boards')).filter(b => b.id !== me && !(guest && guest.board.id === b.id)).sort((a, b) => b.updated - a.updated), its = []; if (!list.length) return toast('No hay más pizarras. Créalas desde el inicio');
   const add = async (id, n) => {
     for (const d of kidsOf(id)) { const at = its.length; its.push([d.name, null, 'dirT', n]); await add(d.id, n + 1); if (its.length === at + 1) its.pop(); }
-    for (const b of list) if (inDir(b, id)) { const p = await Store.get('pages', b.pageIds[0]); if (!p) continue; await loadAssets([p]); its.push([b.name || 'Sin nombre', () => openGuest(b.id), 'pic', n, thumb(p)]); }
+    for (const b of list) if (inDir(b, id)) { const p = await Store.get('pages', b.pageIds[0]); if (!p) continue; await loadAssets([p]); its.push([b.name || 'Sin nombre', () => open(b.id), 'pic', n, thumb(p)]); }
   };
-  await add('', 0); if (board && board.id === me && !guest && !other) menu('¿Qué pizarra abres al lado?', its);
-}
-async function openGuest(id) {
-  const me = board && board.id, g = await loadBoard(id); if (!g || !board || board.id !== me || guest) return;
-  other = null; guest = { ...g, cur: 0, undo: [], redo: [], saved: new Map(g.pages.map(p => [p.id, p])), shown: null, last: null }; setSplit(); loadFile(id);
+  await add('', 0); if (board && board.id === me) menu('¿Qué pizarra abres?', its);
 }
 function park(v) { closeEdit(); parked = v; view.fitted = ov.fitted = true; ui(); fit(); drawOther(); drawThumbs(); } // minimizar la otra, o volver a ver las dos
 $('oMin').onclick = () => park(true);
-$('oClose').onclick = () => { const g = guest; other = guest = null; if (g) autoSave(g.board, g.pages); setSplit(); };
+$('oClose').onclick = () => { if (guest) closeTab(guest.board.id); else { other = null; setSplit(); } };
+$('oNum').onclick = changeOther;
 $('swapBtn').onclick = () => { if (other || guest) { toOther(); view.fitted = true; fit(); } else if (hasPage(last)) goTo(numOf(last)); }; // con la otra minimizada, se cambian: se abre esa sola y esta queda en el botón
 $('other').addEventListener('pointerdown', e => { if (e.target.closest('button')) return; // se puede escribir directamente: el mismo trazo cambia de hoja y sigue
   e.preventDefault(); if (e.button > 0 || e.pointerType !== 'pen' && (act || touches.size)) return; if (e.pointerType === 'touch' && !prefs.finger) return; // la mano apoyada no cambia de hoja, un toque sí
@@ -920,7 +952,7 @@ async function readCopy(f, to) { // con identificadores nuevos, para que abrirla
 /* ---------- Guardar siempre en el mismo archivo ---------- */
 // Cada pizarra recuerda su archivo {id, kind: 'pdf' | 'edit' (PDF que lleva la pizarra dentro) | 'copy' (.pizarra, de antes), handle, name, auto, dirty}. Donde el navegador no deja escribir en un archivo (iPad, Firefox) handle es null y se entrega con el mismo nombre.
 const files = new Map(), canPick = 'showSaveFilePicker' in window, KIND = { pdf: ['PDF', 'application/pdf', '.pdf'], edit: ['PDF editable', 'application/pdf', EDIT + '.pdf'], copy: ['Pizarra para seguir editando', 'application/json', '.pizarra'] };
-const fileKey = id => 'file:' + id, openOf = id => board && board.id === id ? { board, pages } : guest && guest.board.id === id ? guest : null;
+const fileKey = id => 'file:' + id, openOf = id => board && board.id === id ? { board, pages } : guest && guest.board.id === id ? guest : shelf.get(id) || null;
 const putFile = (id, f) => { files.set(id, f); drawSave(); return Store.put('pages', f).catch(() => {}); }; // si no se puede recordar, vale hasta cerrar
 async function loadFile(id) { const f = await Store.get('pages', fileKey(id)); if (f) files.set(id, f); else files.delete(id); drawSave(); if (f && f.auto && f.dirty) later(id); }
 function drawSave() {
@@ -984,7 +1016,7 @@ async function loadBoard(id) {
 }
 async function openBoard(id, at = 0) {
   const g = await loadBoard(id); if (!g) return home(); const ps = g.pages;
-  saved = new Map(ps.map(p => [p.id, p])); board = g.board; shown = last = other = guest = null; $('panes').className = ''; pages = ps; cur = clamp(at, 0, ps.length - 1); undo = []; redo = []; sels = [];
+  saved = new Map(ps.map(p => [p.id, p])); board = g.board; shown = last = other = guest = null; parked = false; shelf.clear(); tabs = [id]; $('panes').className = ''; pages = ps; cur = clamp(at, 0, ps.length - 1); undo = []; redo = []; sels = [];
   $('home').hidden = true; $('editor').hidden = false; tint(board.folder); $('name').value = board.name; drawRuler(); matchInk(); refresh(true); loadFile(board.id);
 }
 // Carpetas del inicio: un registro aparte con la lista en el orden elegido {id, name, up: carpeta que la contiene, pin}; cada pizarra guarda en folder la suya.
@@ -994,7 +1026,7 @@ const inDir = (b, id) => (dirOf(b.folder) ? b.folder : '') === id, kidsOf = id =
 const below = id => [id, ...dirs.filter(d => d.up === id).flatMap(d => below(d.id))], nameOf = id => id ? dirOf(id).name : 'Mis pizarras', many = (n, w) => n === 1 ? '1 ' + w : `${n} ${w}s`;
 const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 async function home() {
-  closeEdit(); closePanels(true); const left = board ? [{ board, pages }, guest].filter(Boolean) : []; if (board) { await flush(); board = guest = null; }
+  closeEdit(); closePanels(true); const left = board ? [{ board, pages }, guest, ...shelf.values()].filter(Boolean) : []; shelf.clear(); tabs = []; if (board) { await flush(); board = guest = null; }
   bitmaps.clear(); for (const o of left) autoSave(o.board, o.pages); $('editor').hidden = true; $('home').hidden = false;
   const run = home.run = {}, list = (await Store.all('boards')).sort((a, b) => b.updated - a.updated), els = []; dirs = ((await Store.get('pages', 'folders')) || { list: [] }).list; if (here && !dirOf(here)) here = ''; tint(here);
   await Ink.loadFonts();
@@ -1102,7 +1134,7 @@ async function create(name, ps, id = uid()) { ps = ps.map(withLayers); const b =
 const keep = () => { try { navigator.storage.persist().catch(() => {}); } catch {} }; // pedir al navegador que no borre las pizarras
 $('new').onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.new === 'doc') askDoc(false); else if (b) pick(b.dataset.new, null, async (o, bg, g) => { keep(); await openBoard(await create('Mi pizarra', [{ ...newPage(o), bg, g }])); }); };
 $('back').onclick = home; $('undo').onclick = () => travel(undo, redo); $('redo').onclick = () => travel(redo, undo);
-$('name').oninput = e => { board = { ...board, name: e.target.value }; queueSave(); };
+$('name').oninput = e => { board = { ...board, name: e.target.value }; queueSave(); drawTabs(); };
 $('name').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 
 function example() { // primera vez: una muestra de lo que hay
@@ -1119,7 +1151,7 @@ function example() { // primera vez: una muestra de lo que hay
 
 /* ---------- Arranque ---------- */
 for (const [id, i] of [['back', 'back'], ['undo', 'undo'], ['redo', 'redo'], ['save', 'disk'], ['layerBtn', 'layers'], ['sheetBtn', 'sheet'], ['splitBtn', 'two'], ['oMin', 'min'], ['oClose', 'x'], ['pagesFold', 'back'], ['pagesTab', 'next'], ['prev', 'back'], ['next', 'next'], ['plus', 'plus'], ['fit', 'fit']]) $(id).innerHTML = I[i];
-$('addDir').innerHTML = I.dir + 'Nueva carpeta'; $('addLayer').innerHTML = I.plus + 'Nueva capa';
+$('oNum').append('', mk('i')); $('oNum').lastChild.innerHTML = I.fold; $('addDir').innerHTML = I.dir + 'Nueva carpeta'; $('addLayer').innerHTML = I.plus + 'Nueva capa';
 $('pdf').insertAdjacentHTML('afterbegin', I.down);
 const start = async () => {
   let first = false; try { first = !localStorage.getItem('pizarra:seen'); localStorage.setItem('pizarra:seen', '1'); } catch { first = true; }
