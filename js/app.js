@@ -21,6 +21,7 @@ const I = {
   dots: ic('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>'), pin: ic('<path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/>', 18),
   disk: ic('<path d="M5 4h11l4 4v12H4V5a1 1 0 011-1zM8 4v5h7V4M8 20v-6h8v6"/>'),
   min: ic('<path d="M6 17h12"/>', 20), x: ic('<path d="M6 6l12 12M18 6L6 18"/>', 20),
+  pal: ic('<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M14 7l3 3"/>', 19),
   hold: ic('<path d="M5 9h14M5 15h14"/>', 20),
   ruler: ic('<path d="M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l3 3M13 6l2 2"/>')
 };
@@ -685,26 +686,42 @@ function drawRuler() {
 }
 $('rAngle').oninput = e => setAngle(+e.target.value); $('rNum').oninput = e => setAngle(+e.target.value); $('rNum').onblur = drawRuler; $('rNum').onkeydown = e => { if (e.key === 'Enter') e.target.blur(); };
 $('rLess').onclick = () => setAngle(prefs.angle - 1); $('rMore').onclick = () => setAngle(prefs.angle + 1); $('rQuick').onclick = e => { if (e.target.dataset.a) setAngle(+e.target.dataset.a); };
-const swatches = (list, val) => `<div class="sw">${list.map(([c, n]) => `<button data-color="${c}" aria-label="${n}" title="${n}" aria-pressed="${c === val}"><i style="background:${c}"></i></button>`).join('')}<label class="any" title="Otro color" aria-pressed="${!!val && !list.some(c => c[0] === val)}"><i></i><input type="color" id="anyColor" aria-label="Otro color" value="${esc(val || '#888888')}"></label></div>`;
+// Paletas: cada utensilio tiene la suya, en prefs.pal[utensilio] = ['#rrggbb', …]. Mientras no se toque, la de siempre.
+const basePal = k => k === 'hl' ? HL : k === 'fill' ? FILLS : k === 'note' ? NOTES : COLORS, NAMES = new Map([...COLORS, ...HL, ...FILLS, ...NOTES].map(([c, n]) => [c, n]).reverse());
+const pal = k => ((prefs.pal || {})[k] || basePal(k).map(c => c[0])).filter(c => /^#[0-9a-f]{6}$/i.test(c)), colorName = c => NAMES.get(c) || c;
+const setPal = (k, list) => { prefs.pal = { ...prefs.pal, [k]: list }; if (!list) delete prefs.pal[k]; savePrefs(); };
+const swatches = (k, val) => `<div class="sw">${pal(k).map(c => `<button data-color="${c}" aria-label="${colorName(c)}" title="${colorName(c)}" aria-pressed="${c === val}"><i style="background:${c}"></i></button>`).join('')}<label class="any" title="Otro color" aria-pressed="${!!val && !pal(k).includes(val)}"><i></i><input type="color" id="anyColor" aria-label="Otro color" value="${esc(val || '#888888')}"></label><button class="palBtn" data-pal="${k}" aria-label="Editar la paleta" title="Editar la paleta">${I.pal}</button></div>`;
+function editPal(k, now, before) { // borrar, cambiar o añadir. Los cambios se guardan al momento
+  const who = k === 'note' ? 'los pósits' : k === 'text' ? 'el texto' : k === 'fill' ? 'el cubo' : 'el ' + TOOLS[k].name.toLowerCase(), MAX = 24;
+  menu(`Colores para ${who}`, []); const d = $('menu'), g = mk('div', 'palEd'), save = () => { setPal(k, [...g.querySelectorAll('.one')].map(e => e.dataset.c)); full(); if (board) drawOpts(); }, full = () => { const n = g.querySelectorAll('.one').length; add.hidden = n >= MAX; use.hidden = !now || n >= MAX || [...g.querySelectorAll('.one')].some(e => e.dataset.c === now); };
+  const picker = (label, value, fn) => { const l = mk('label'), i = mk('input'); i.type = 'color'; i.value = value; i.setAttribute('aria-label', label); l.title = label; i.oninput = () => fn(i.value, false); i.onchange = () => fn(i.value, true); l.append(i); return l; };
+  const one = c => { const e = mk('div', 'one'), l = picker('Cambiar este color', c, v => { paintOne(v); save(); }), x = iconBtn(I.x, 'Borrar este color', () => { e.remove(); save(); }), paintOne = v => { e.dataset.c = v; l.style.background = v; x.setAttribute('aria-label', 'Borrar ' + colorName(v)); }; x.className = 'del'; paintOne(c); e.append(l, x); return e; };
+  let fresh = null; const add = picker('Añadir un color', now || '#888888', v => { if (!fresh) { fresh = one(v); add.before(fresh); } else { fresh.dataset.c = v; fresh.firstChild.style.background = v; fresh.querySelector('input').value = v; } save(); }); // mover la rueda ajusta el mismo color nuevo
+  add.className = 'more'; add.insertAdjacentHTML('afterbegin', I.plus); add.addEventListener('click', () => fresh = null);
+  const use = mk('button', 'plus', 'Añadir el color que uso ahora'), dot = mk('i'); dot.style.background = now; use.prepend(dot); use.onclick = () => { add.before(one(now)); save(); };
+  const back = mk('button', 'plus', before ? 'Recuperar mis colores' : 'Volver a los colores de siempre'); back.onclick = () => { const mine = (prefs.pal || {})[k]; setPal(k, before || null); d.close(); if (board) drawOpts(); editPal(k, now, before ? null : mine); }; // por si se toca sin querer
+  g.append(...pal(k).map(one), add); d.querySelector('h2').after(mk('p', 'hint', 'Toca un color para cambiarlo, la ✕ para borrarlo o el + para añadir otro.'), g, use, back); d.querySelector('.no').textContent = 'Listo'; full();
+}
 // La barra va por proporción: lo fino se elige con precisión y lo gordo llega lejos.
 const toSlide = (v, a, b) => 100 * Math.log(clamp(v, a, b) / a) / Math.log(b / a), fromSlide = s => { const a = +s.dataset.min, v = a * Math.pow(s.dataset.max / a, s.value / 100); return v < 20 ? Math.round(v * 2) / 2 : Math.round(v); };
 const slider = (min, max, val) => `<div class="size"><em><i></i></em><input type="range" id="size" aria-label="Grosor o tamaño" min="0" max="100" step=".5" value="${toSlide(val, min, max)}" data-min="${min}" data-max="${max}"><output>${val}</output></div>`;
 const fonts = val => `<div class="seg">${Object.entries(FONTS).map(([k, f]) => `<button data-font="${k}" style='font-family:${f.css}' aria-pressed="${k === val}">${f.name}</button>`).join('')}</div>`;
 const SELACT = '<button class="act" data-do="dup">Duplicar</button><button class="act" data-do="del">Eliminar</button><p class="tip">Arrástralo sobre otra hoja para pegarlo allí.</p>';
+const kindOf = i => i.t === 's' ? i.tool : i.t === 'f' ? 'fill' : 'text';
 function drawOpts() {
   const t = prefs.tool, o = $('opts'), its = editing ? [item(editing.id)] : picked(), it = its.length === 1 ? its[0] : null; let h;
   const nt = note && noteOf(note);
-  if (nt) h = swatches(NOTES, nt.color) + `<button class="act" data-do="nfix">${nt.fixed ? 'Soltar' : 'Dejar fijo'}</button><button class="act" data-do="nedit">Escribir</button><button class="act" data-do="ndel">Eliminar</button>`;
+  if (nt) h = swatches('note', nt.color) + `<button class="act" data-do="nfix">${nt.fixed ? 'Soltar' : 'Dejar fijo'}</button><button class="act" data-do="nedit">Escribir</button><button class="act" data-do="ndel">Eliminar</button>`;
   else if (t === 'eraser') h = slider(TOOLS.eraser.min, TOOLS.eraser.max, prefs.size.eraser) + '<button class="act" data-do="clear">' + (page().layers.length > 1 ? 'Vaciar capa' : 'Vaciar hoja') + '</button>';
-  else if (isDraw(t)) h = swatches(t === 'hl' ? HL : COLORS, prefs.color[t]) + slider(TOOLS[t].min, TOOLS[t].max, prefs.size[t]);
-  else if (it && it.t === 't' && !it.clip && !pend()) h = swatches(COLORS, it.color) + slider(16, 120, it.size) + fonts(it.font) + (t === 'lasso' && !editing ? '<button class="act" data-do="edit">Editar</button>' + SELACT : '');
-  else if (t === 'text') h = swatches(COLORS, prefs.color.text) + slider(16, 120, prefs.size.text) + fonts(prefs.font);
-  else if (t === 'fill') h = `<div class="seg"><button data-do="pour" aria-pressed="${!prefs.unfill}">Rellenar</button><button data-do="unpour" aria-pressed="${prefs.unfill}">Borrar</button></div>` + (prefs.unfill ? '<p>Toca un color y se borra toda la mancha unida a ese punto, también en fotos y documentos.</p>' : swatches(FILLS, prefs.color.fill));
+  else if (isDraw(t)) h = swatches(t, prefs.color[t]) + slider(TOOLS[t].min, TOOLS[t].max, prefs.size[t]);
+  else if (it && it.t === 't' && !it.clip && !pend()) h = swatches('text', it.color) + slider(16, 120, it.size) + fonts(it.font) + (t === 'lasso' && !editing ? '<button class="act" data-do="edit">Editar</button>' + SELACT : '');
+  else if (t === 'text') h = swatches('text', prefs.color.text) + slider(16, 120, prefs.size.text) + fonts(prefs.font);
+  else if (t === 'fill') h = `<div class="seg"><button data-do="pour" aria-pressed="${!prefs.unfill}">Rellenar</button><button data-do="unpour" aria-pressed="${prefs.unfill}">Borrar</button></div>` + (prefs.unfill ? '<p>Toca un color y se borra toda la mancha unida a ese punto, también en fotos y documentos.</p>' : swatches('fill', prefs.color.fill));
   else if (its.length) {
     const col = its.filter(i => i.color), all = col.length && col.every(i => i.color === col[0].color) ? col[0].color : '';
-    h = (col.length ? swatches(col.every(i => i.tool === 'hl') ? HL : col.every(i => i.t === 'f') ? FILLS : COLORS, all) : '') + (it && it.t === 'i' && !pend() ? '<button class="act" data-do="turn">Girar</button>' : '') + SELACT;
+    h = (col.length ? swatches(col.every(i => kindOf(i) === kindOf(col[0])) ? kindOf(col[0]) : 'pen', all) : '') + (it && it.t === 'i' && !pend() ? '<button class="act" data-do="turn">Girar</button>' : '') + SELACT;
   } else h = `<div class="seg"><button data-do="whole" aria-pressed="${!prefs.part}">Cosas enteras</button><button data-do="part" aria-pressed="${!!prefs.part}">Solo lo de dentro</button></div><p>${prefs.part ? 'Rodea un trozo: se corta por donde traces.' : 'Traza por encima de algo o rodéalo.'} Luego arrástralo.</p>`;
-  o.innerHTML = h; dot();
+  const was = o.querySelector('.sw'), at = was ? was.scrollLeft : 0; o.innerHTML = h; dot(); const sw = o.querySelector('.sw'); if (sw) { sw.scrollLeft = at; const p = sw.querySelector('[data-color][aria-pressed=true]'); if (p && (p.offsetLeft < sw.scrollLeft || p.offsetLeft + 40 > sw.scrollLeft + sw.clientWidth)) sw.scrollLeft = p.offsetLeft - sw.clientWidth / 2; }
 }
 const WIDE = { brush: .75, pen: 1.04, pencil: 1.08 }; // lo ancho que sale con una presión normal
 function showSize(v) { // el tamaño de verdad, en medio de la hoja, mientras se toca la barra
@@ -718,6 +735,7 @@ function dot() { const s = $('size'), i = $('opts').querySelector('em i'); if (!
 $('opts').addEventListener('pointerdown', e => { if ((editing || noteEdit) && e.target.closest('button')) e.preventDefault(); }); // no cerrar el teclado
 $('opts').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
+  if (d.pal) { const on = b.parentElement.querySelector('[data-color][aria-pressed=true]'), any = b.parentElement.querySelector('.any'); return editPal(d.pal, on ? on.dataset.color : any.getAttribute('aria-pressed') === 'true' ? $('anyColor').value : ''); }
   if (d.color) setColor(d.color);
   if (d.font) { prefs.font = d.font; savePrefs(); styleText({ font: d.font }); drawOpts(); }
   if (d.do === 'clear') { const rest = page().items.filter(i => i.l !== page().active); if (rest.length < page().items.length) { setItems(rest); paint(); ui(); queueThumbs(); toast(page().layers.length > 1 ? 'Capa vaciada' : 'Hoja vaciada', 'Deshacer', () => travel(undo, redo)); } }
