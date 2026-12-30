@@ -294,3 +294,4 @@ dialog::backdrop{background:#0008}#ask p{margin:0 0 18px}#ask div{display:flex;g
 #bigDot{position:absolute;left:50%;top:50%;translate:-50% -50%;border-radius:50%;box-shadow:0 0 0 2px #fff,0 0 0 3px #17211d;pointer-events:none;z-index:2}#bigDot[hidden]{display:none}.size output{min-width:2.2em;font-size:15px;font-variant-numeric:tabular-nums;text-align:right}
 #bigDot.eraser{box-shadow:0 0 0 2px #17211d,0 0 0 4px #fff}#bigDot.aa{border-radius:14px;box-shadow:0 0 0 2px #17211d;background:#fff;padding:.1em .35em;font-style:normal;line-height:1.3;white-space:nowrap}
 #eye{position:absolute;left:0;top:0;width:64px;height:64px;border-radius:50%;border:4px solid #fff;box-shadow:0 0 0 2px #17211d,0 4px 14px #0007;pointer-events:none;z-index:3}#eye[hidden]{display:none}
+#screen{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#page canvas:not(#cSel){display:none}#page{isolation:auto}

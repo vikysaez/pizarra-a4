@@ -67,7 +67,7 @@ function toast(msg, act, fn) {
 /* ---------- Guardar ---------- */
 let saveT, saving = Promise.resolve();
 const queueSave = () => { changed(); clearTimeout(saveT); saveT = setTimeout(calm, 400, flush); };
-function calm(fn) { if (act) { const again = () => calm(fn); if (fn === flush) saveT = setTimeout(again, 250); else thumbT = setTimeout(again, 250); } else fn(); } // nada pesado a mitad de un trazo
+function calm(fn, n = 0) { if (act && n < 20) { const again = () => calm(fn, n + 1); if (fn === flush) saveT = setTimeout(again, 250); else thumbT = setTimeout(again, 250); } else fn(); } // nada pesado a mitad de un trazo
 function flush() {
   clearTimeout(saveT); if (!board) return saving;
   const b = { ...board, pageIds: pages.map(p => p.id), updated: Date.now() }, ps = pages, keep = new Set(b.pageIds), done = saved; // done: con dos pizarras abiertas, cada una lleva la cuenta de lo suyo
@@ -110,7 +110,19 @@ function sizeCanvas() {
   const { w, h } = Ink.sizeOf(page()), top = layerAt() === page().layers.length - 1;
   $('page').style.width = w + 'px'; $('page').style.height = h + 'px';
   for (const k in ctx) { const c = ctx[k].canvas, none = top && (k === 'glass' || k === 'above'), W = none ? 1 : w * RES, H = none ? 1 : h * RES; c.hidden = none; if (c.width !== W || c.height !== H) { c.width = W; c.height = H; painted = null; } ctx[k].setTransform(RES, 0, 0, RES, 0, 0); }
-  const b = Ink.hlBlend(page()); $('cHl').style.mixBlendMode = b.op === 'multiply' ? 'multiply' : 'normal'; $('cGlass').style.mixBlendMode = 'multiply'; $('cHl').style.opacity = b.alpha;
+}
+// En pantalla solo hay un lienzo, del tamaño de la ventana: junta los de la hoja con el zoom puesto. Así ampliar no gasta más memoria (en el iPad, componer ocho lienzos ampliados lo dejaba parado).
+const scr = $('screen').getContext('2d'), ORDER = ['below', 'base', 'fill', 'hl', 'ink', 'text', 'glass', 'above']; let scrT = 0;
+function blendAll(g) { // la hoja entera sobre g, en unidades de página
+  const p = page(), { w, h } = Ink.sizeOf(p), b = Ink.hlBlend(p);
+  for (const n of ORDER) { const q = ctx[n].canvas; if (q.hidden || q.width < 2) continue; g.globalCompositeOperation = n === 'hl' ? b.op : n === 'glass' ? 'multiply' : 'source-over'; g.globalAlpha = n === 'hl' ? b.alpha : 1; g.drawImage(q, 0, 0, w, h); }
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+}
+function show() { if (!scrT) scrT = requestAnimationFrame(drawScreen); }
+function drawScreen() {
+  scrT = 0; if (!board) return; const c = scr.canvas, r = Math.min(2, devicePixelRatio || 1), W = Math.round(stage.clientWidth * r), H = Math.round(stage.clientHeight * r); if (!W || !H) return;
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } else { scr.setTransform(1, 0, 0, 1, 0, 0); scr.clearRect(0, 0, W, H); }
+  scr.setTransform(r * view.z, 0, 0, r * view.z, r * view.x, r * view.y); scr.imageSmoothingQuality = 'medium'; blendAll(scr);
 }
 // Lo último pintado. Si en la misma hoja solo cambian unos trazos de la capa activa, se repinta solo el trozo que ocupan.
 let painted = null, live = null;
@@ -130,26 +142,35 @@ function drawPatch(b, mine) {
 }
 function lighten() { // los lienzos vacíos no se componen: en la tablet cada uno cuesta tanto como la hoja entera
   const its = layer().hidden ? [] : mineItems(), s = act && act.s, has = { base: i => i.t === 'i' && !i.e, fill: i => i.t === 'f' || i.t === 'i' && i.e, hl: i => i.tool === 'hl', text: i => i.t === 't' };
-  for (const k in has) ctx[k].canvas.hidden = !(its.some(has[k]) || s && has[k](s));
+  for (const k in has) ctx[k].canvas.hidden = !(its.some(has[k]) || s && has[k](s)); show();
 }
 function snapshot(k) { // la hoja tal como está en pantalla, sin volver a dibujar sus trazos. null si ahora no vale
-  const p = page(); if (!painted || painted.p.id !== p.id || lifted || editing || act) return null; const { w, h } = Ink.sizeOf(p), c = document.createElement('canvas'), g = c.getContext('2d'), b = Ink.hlBlend(p); c.width = Math.round(w * k); c.height = Math.round(h * k); g.imageSmoothingQuality = 'high';
-  for (const n of ['below', 'base', 'fill', 'hl', 'ink', 'text', 'glass', 'above']) { const q = ctx[n].canvas; if (q.hidden || q.width < 2) continue; g.globalCompositeOperation = n === 'hl' ? b.op : n === 'glass' ? 'multiply' : 'source-over'; g.globalAlpha = n === 'hl' ? b.alpha : 1; g.drawImage(q, 0, 0, c.width, c.height); }
-  return c;
+  const p = page(); if (!painted || painted.p.id !== p.id || lifted || editing || act) return null; const { w, h } = Ink.sizeOf(p), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = Math.round(w * k); c.height = Math.round(h * k); g.imageSmoothingQuality = 'high'; g.scale(c.width / w, c.height / h); blendAll(g); return c;
 }
 function paint(what = 'all') {
   const p = page(), at = layerAt(), { w, h } = Ink.sizeOf(p), mine = layer().hidden ? [] : Ink.itemsOf(p, layer()).filter(i => !lifted || !lifted.includes(i.id));
   const bit = what === 'paper' || what === 'text' ? null : patchOf(p, mine, w, h);
   if (what === 'all' && !bit || what === 'paper') { Ink.paper(ctx.below, p); Ink.flatten(ctx.below, p, p.layers.slice(0, at), bitmaps); }
   if (what === 'all' && !bit && at < p.layers.length - 1) { ctx.glass.clearRect(0, 0, w, h); ctx.above.clearRect(0, 0, w, h); Ink.flatten(ctx.above, p, p.layers.slice(at + 1), bitmaps, ctx.glass); }
-  if (what === 'paper') return;
+  if (what === 'paper') return show();
   if (what !== 'text' && what !== 'ink') Ink.drawPhotos(ctx.base, p, mine, bitmaps);
   if (what === 'all' || what === 'ink' || what === 'mine') { bit ? drawPatch(bit, mine) : Ink.drawInk(ctx, p, mine); painted = { p, mine }; }
   if (what !== 'ink') Ink.drawText(ctx.text, p, mine, editing && editing.id);
   lighten();
 }
 const thumbCache = new WeakMap(); // las hojas no se modifican, se sustituyen: la referencia vale de clave
-function thumb(p) { if (!thumbCache.has(p)) thumbCache.set(p, board && p === page() && snapshot(.3) || Ink.compose(p, .3, bitmaps)); const src = thumbCache.get(p), c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); return c; }
+function thumb(p, now) { // now: al momento. Si no, sale el papel y el dibujo llega cuando la app está quieta
+  if (!thumbCache.has(p)) { const live = board && p === page() && snapshot(.3); if (live || now) thumbCache.set(p, live || Ink.compose(p, .3, bitmaps)); }
+  const c = document.createElement('canvas'), { w, h } = Ink.sizeOf(p); c.width = Math.round(w * .3); c.height = Math.round(h * .3); const g = c.getContext('2d');
+  if (thumbCache.has(p)) g.drawImage(thumbCache.get(p), 0, 0); else { g.fillStyle = PAPERS[p.paper].bg; g.fillRect(0, 0, c.width, c.height); c.pend = p; seen.observe(c); } return c;
+}
+const seen = new IntersectionObserver(l => { for (const e of l) e.isIntersecting ? waitT.add(e.target) : waitT.delete(e.target); nextThumb(); }, { rootMargin: '300px' }), waitT = new Set(); let thumbQ = 0, touched = 0;
+function nextThumb() { // de una en una, solo las que se ven, y nunca mientras se toca la hoja
+  if (thumbQ || !waitT.size) return; thumbQ = setTimeout(() => {
+    thumbQ = 0; if (!board) return waitT.clear(); if (act || pinch || touches.size || performance.now() - touched < 400) return nextThumb();
+    const c = [...waitT][0]; waitT.delete(c); seen.unobserve(c); if (c.isConnected) c.replaceWith(thumb(c.pend, true)); nextThumb();
+  }, 60);
+}
 let thumbT;
 const queueThumbs = () => { clearTimeout(thumbT); thumbT = setTimeout(calm, 500, drawThumbs); };
 const thumbsVisible = () => getComputedStyle($('pages')).display !== 'none';
@@ -190,10 +211,11 @@ function ui() {
 const view = { x: 0, y: 0, z: 1, fitted: true };
 const stage = $('stage');
 function applyView() {
+  touched = performance.now();
   const { w, h } = Ink.sizeOf(page()), W = stage.clientWidth, H = stage.clientHeight, m = 60;
   view.x = clamp(view.x, m - w * view.z, W - m); view.y = clamp(view.y, m - h * view.z, H - m);
   $('page').style.transform = `translate(${view.x}px,${view.y}px) scale(${view.z})`;
-  $('page').style.setProperty('--inv', 1 / view.z);
+  $('page').style.setProperty('--inv', 1 / view.z); show();
 }
 function fitTo(v, p, el) {
   const thin = innerWidth < 600, { w, h } = Ink.sizeOf(p), E = el.getBoundingClientRect(), A = $('panes').getBoundingClientRect(), bar = prefs.dockMin && (thin ? E.bottom > A.bottom - 9 : E.right > A.right - 9), W = el.clientWidth - (bar && !thin ? 60 : 0), H = el.clientHeight - 62 - (bar && thin ? 54 : 0); // hueco para el paginador y, en la mitad donde cae, la barra de materiales
@@ -281,7 +303,7 @@ async function pickBoard(open) { // las pizarras, colocadas en sus carpetas
   const me = board.id; await flush(); const list = (await Store.all('boards')).filter(b => b.id !== me && !(guest && guest.board.id === b.id)).sort((a, b) => b.updated - a.updated), its = []; if (!list.length) return toast('No hay más pizarras. Créalas desde el inicio');
   const add = async (id, n) => {
     for (const d of kidsOf(id)) { const at = its.length; its.push([d.name, null, 'dirT', n]); await add(d.id, n + 1); if (its.length === at + 1) its.pop(); }
-    for (const b of list) if (inDir(b, id)) { const p = await Store.get('pages', b.pageIds[0]); if (!p) continue; await loadAssets([p]); its.push([b.name || 'Sin nombre', () => open(b.id), 'pic', n, thumb(p)]); }
+    for (const b of list) if (inDir(b, id)) { const p = await Store.get('pages', b.pageIds[0]); if (!p) continue; await loadAssets([p]); its.push([b.name || 'Sin nombre', () => open(b.id), 'pic', n, thumb(p, true)]); }
   };
   await add('', 0); if (board && board.id === me) menu('¿Qué pizarra abres?', its);
 }
@@ -298,7 +320,7 @@ $('other').addEventListener('pointerdown', e => { if (e.target.closest('button')
 });
 $('other').onclick = e => { if (!e.target.closest('button') && e.pointerType === 'touch' && !prefs.finger && !act) toOther(); };
 function zoomAt(cx, cy, f) { const z = clamp(view.z * f, .15, 5); f = z / view.z; view.x = cx - (cx - view.x) * f; view.y = cy - (cy - view.y) * f; view.z = z; view.fitted = false; applyView(); }
-const stageRo = new ResizeObserver(() => { if (!board || $('editor').hidden) return; view.fitted ? fit() : applyView(); drawOther(); drawThumbs(); }); stageRo.observe(stage); stageRo.observe($('other'));
+const stageRo = new ResizeObserver(() => { if (!board || $('editor').hidden) return; view.fitted ? fit() : applyView(); show(); drawOther(); drawThumbs(); }); stageRo.observe(stage); stageRo.observe($('other'));
 const local = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 const toPage = e => { const [x, y] = local(e); return [(x - view.x) / view.z, (y - view.y) / view.z]; };
 
@@ -326,6 +348,8 @@ stage.addEventListener('touchmove', e => { if (e.target.tagName !== 'TEXTAREA') 
 stage.addEventListener('contextmenu', e => { if (e.target.tagName !== 'TEXTAREA') e.preventDefault(); });
 stage.addEventListener('pointerdown', e => {
   if (e.target.tagName === 'TEXTAREA' || e.target.closest('#pager, #dockBtn, #pagesTab, #sideBtns, #miniBar')) return; if (optsOpen) { optsOpen = false; ui(); }
+  if (e.isPrimary && e.pointerType === 'touch' && touches.size) { touches.clear(); pinch = null; } // el iPad a veces no avisa de que se levantó un dedo: si no, se quedaría bloqueada
+  if (act && e.isPrimary && act.pt === e.pointerType) lost();
   closePanels();
   for (const i of ['name', 'rNum']) if (document.activeElement === $(i)) $(i).blur();
   if (e.pointerType === 'touch') {
@@ -365,7 +389,11 @@ stage.addEventListener('pointerdown', e => {
     act = e.pointerType === 'touch' && !prefs.finger ? { k: 'pan', id, p: local(e), tap: [x, y], p0: local(e) } : { k: 'lasso', id, path: [[x, y]], x, y };
   }
 });
-stage.addEventListener('pointerdown', e => { if (act && act.id === e.pointerId && !act.at0) waitEye(e); });
+stage.addEventListener('pointerdown', e => { if (act && act.id === e.pointerId) { act.pt = e.pointerType; if (!act.at0) waitEye(e); } });
+function lost() { if (act) act.k === 'draw' && act.s.pts.length ? up({ type: 'pointerup', pointerId: act.id, clientX: 0, clientY: 0 }) : cancelAct(); } // gesto que terminó sin avisar: el trazo se queda, lo demás se deshace
+stage.addEventListener('lostpointercapture', e => { touches.delete(e.pointerId); if (touches.size < 2) pinch = null; if (act && act.id === e.pointerId) lost(); });
+for (const t of ['blur', 'pagehide']) addEventListener(t, () => { touches.clear(); pinch = null; lost(); });
+for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => e.preventDefault(), { passive: false }); // que Safari no amplíe la página entera
 // Mientras se mueve o escala, la selección va en su propio lienzo y el resto de la hoja no se repinta
 function lift() {
   split(); drawLoop(null); const p = page(), its = picked(), all = Ink.itemsOf(p, layer()); act.its = its.map(i => Pick.carry(all, i));
@@ -393,7 +421,7 @@ function a0() { act.under = Ink.targets(act.s, ctx).map(c => { const k = documen
 function redo1(pts) {
   const { w, h } = Ink.sizeOf(page()); act.s.pts = pts;
   Ink.targets(act.s, ctx).forEach((c, i) => { c.clearRect(0, 0, w, h); c.drawImage(act.under[i], 0, 0, w, h); });
-  Ink.stroke(act.s, ctx);
+  Ink.stroke(act.s, ctx); show();
 }
 function drawFixed([x, y]) { // regla: paralela al ángulo elegido, pase por donde pase el trazo
   const r = prefs.angle * Math.PI / 180, ux = Math.cos(r), uy = -Math.sin(r), [x0, y0] = act.fix, d = (x - x0) * ux + (y - y0) * uy;
@@ -403,13 +431,14 @@ function drawFixed([x, y]) { // regla: paralela al ángulo elegido, pase por don
 function waitEye(e) {
   const t = prefs.tool, a = act; if (!a || !['draw', 'tap', 'pan'].includes(a.k) || a.s && a.s.tool === 'eraser' || !(isDraw(t) && t !== 'eraser' || t === 'text' || t === 'fill' && !prefs.unfill) || e.pointerType === 'touch' && e.width > 60) return; // la palma apoyada no cuenta
   a.at0 = local(e); a.eye = setTimeout(() => {
-    if (act !== a) return; const p = page(), S = 2, flat = Ink.compose({ ...p, bg: 'blank' }, S, bitmaps).getContext('2d'), c = colorAt(flat, a.at0, S); if (!c) return; // en papel vacío se sigue dibujando
-    cancelAct(); act = { k: 'eye', id: a.id, flat, S, c }; showEye(a.at0); if (navigator.vibrate) navigator.vibrate(12);
+    if (act !== a) return; const c = colorAt(a.at0); if (!c) return; // en papel vacío se sigue dibujando
+    cancelAct(); act = { k: 'eye', id: a.id, c }; showEye(a.at0); if (navigator.vibrate) navigator.vibrate(12);
   }, 480);
 }
-function colorAt(g, [px, py], S) { // el color más cercano al dedo que no sea el del papel, en #rrggbb
-  const W = g.canvas.width, H = g.canvas.height, x = Math.floor((px - view.x) / view.z * S), y = Math.floor((py - view.y) / view.z * S), R = Math.max(2, Math.ceil(7 / view.z * S)), x0 = Math.max(0, x - R), y0 = Math.max(0, y - R), w = Math.min(W, x + R + 1) - x0, h = Math.min(H, y + R + 1) - y0; if (x < 0 || y < 0 || x >= W || y >= H) return null;
-  const D = g.getImageData(x0, y0, w, h).data, P = PAPERS[page().paper].bg.match(/\w\w/g).map(v => parseInt(v, 16)), away = i => Math.max(...P.map((v, k) => Math.abs(v - D[i * 4 + k]))), near = (cx, cy, r) => { const o = []; for (let b = Math.max(0, cy - r); b <= Math.min(h - 1, cy + r); b++) for (let a = Math.max(0, cx - r); a <= Math.min(w - 1, cx + r); a++) { const d = Math.hypot(a - cx, b - cy); if (d <= r + .5) o.push([d, b * w + a]); } return o.sort((m, n) => m[0] - n[0]).map(q => q[1]); };
+function colorAt([px, py]) { // el color más cercano al dedo que no sea el del papel, en #rrggbb. Dibuja solo ese trocito de la hoja
+  const S = 2, pg = page(), Z = Ink.sizeOf(pg), W = Z.w * S, H = Z.h * S, x = Math.floor((px - view.x) / view.z * S), y = Math.floor((py - view.y) / view.z * S), R = Math.max(2, Math.min(60, Math.ceil(7 / view.z * S))); if (x < 0 || y < 0 || x >= W || y >= H) return null;
+  const x0 = Math.max(0, x - R), y0 = Math.max(0, y - R), w = Math.min(W, x + R + 1) - x0, h = Math.min(H, y + R + 1) - y0, g = Ink.piece({ ...pg, bg: 'blank' }, { x: x0 / S, y: y0 / S, w: w / S, h: h / S }, S);
+  const D = g.getImageData(0, 0, w, h).data, P = PAPERS[page().paper].bg.match(/\w\w/g).map(v => parseInt(v, 16)), away = i => Math.max(...P.map((v, k) => Math.abs(v - D[i * 4 + k]))), near = (cx, cy, r) => { const o = []; for (let b = Math.max(0, cy - r); b <= Math.min(h - 1, cy + r); b++) for (let a = Math.max(0, cx - r); a <= Math.min(w - 1, cx + r); a++) { const d = Math.hypot(a - cx, b - cy); if (d <= r + .5) o.push([d, b * w + a]); } return o.sort((m, n) => m[0] - n[0]).map(q => q[1]); };
   let i = near(x - x0, y - y0, R).find(k => away(k) > 24); if (i === undefined) return null;
   const by = near(i % w, Math.floor(i / w), 3); if (by.some(k => away(k) <= 24)) i = by.reduce((m, k) => away(k) > away(m) ? k : m, i); // línea fina: su centro, no el borde difuminado
   return '#' + [0, 1, 2].map(k => D[i * 4 + k].toString(16).padStart(2, '0')).join('');
@@ -441,12 +470,12 @@ function addPoint(e) {
   a.p += (p - a.p) * (a.pen ? .5 : .22); a.time = e.timeStamp;
   const r = v => Math.round(v * 100) / 100;
   P.push(r(x), r(y), r(a.p));
-  const i = P.length / 3 - 1; if (i > 0) for (const c of Ink.targets(a.s, ctx)) Ink.segment(c, a.s, i, false);
+  const i = P.length / 3 - 1; if (i > 0) for (const c of Ink.targets(a.s, ctx)) Ink.segment(c, a.s, i, false); show();
 }
 stage.addEventListener('pointermove', e => {
   if (touches.has(e.pointerId)) { touches.set(e.pointerId, local(e)); if (pinch) { doPinch(); return; } }
   if (!act || act.id !== e.pointerId) return;
-  const [x, y] = toPage(e), a = act; if (a.k === 'eye') { a.c = colorAt(a.flat, local(e), a.S) || a.c; return showEye(local(e)); }
+  const [x, y] = toPage(e), a = act; if (a.k === 'eye') { a.c = colorAt(local(e)) || a.c; return showEye(local(e)); }
   if (a.eye && Math.hypot(local(e)[0] - a.at0[0], local(e)[1] - a.at0[1]) > 6) { clearTimeout(a.eye); a.eye = 0; }
   if (a.k === 'draw' && a.fix) drawFixed([x, y]);
   else if (a.k === 'draw' && a.fig) dragFigure([x, y]);
@@ -461,12 +490,12 @@ function up(e) {
   touches.delete(e.pointerId); if (pinch && touches.size < 2) pinch = null;
   if (!act || act.id !== e.pointerId) return;
   if (e.type === 'pointercancel') return cancelAct();
-  const a = act; act = null; clearTimeout(a.hold); clearTimeout(a.eye); if (a.k === 'eye') { $('eye').hidden = true; return setColor(a.c); }
+  const a = act; act = null; clearTimeout(a.hold); clearTimeout(a.eye); if (a.under) setTimeout(() => a.under.forEach(k => k.width = 0)); if (a.k === 'eye') { $('eye').hidden = true; return setColor(a.c); }
   if (a.enter && Math.hypot(e.clientX - a.enter[0], e.clientY - a.enter[1]) < 6) { act = a; return cancelAct(); } // tocar la otra hoja solo cambia de hoja, no deja un punto
   if (a.k === 'draw') {
     const s = a.s, n = s.pts.length / 3;
     if (a.fix && Math.hypot(s.pts[0] - s.pts[3], s.pts[1] - s.pts[4]) < 2) return paint('ink'); // un toque con la regla no deja marca
-    if (!a.under) for (const c of Ink.targets(s, ctx)) Ink.segment(c, s, n - 1, true);
+    if (!a.under) for (const c of Ink.targets(s, ctx)) Ink.segment(c, s, n - 1, true); show();
     setItems([...page().items, s]); ui(); queueThumbs();
   } else if (a.k === 'tap') {
     const p = local(e); if (Math.hypot(p[0] - a.p[0], p[1] - a.p[1]) > 12) return;
@@ -494,7 +523,7 @@ function rim(e) {
   $('rim').style.cssText = `width:${d}px;height:${d}px;transform:translate(${x - d / 2}px,${y - d / 2}px)`;
 }
 for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'pointerleave']) stage.addEventListener(t, rim);
-function cancelAct() { const a = act; act = null; if (!a) return; clearTimeout(a.hold); clearTimeout(a.eye); $('eye').hidden = true; drawLoop(null); if (a.its) { endCarry(a); drop(); } if (a.sels0) sels = a.sels0; if (a.before) ({ pages, cur } = a.before); if (a.k === 'draw') paint('ink'); else if (a.k === 'note') drawNotes(); else if (a.before) { paint(); drawFrame(); } }
+function cancelAct() { const a = act; act = null; if (!a) return; clearTimeout(a.hold); clearTimeout(a.eye); if (a.under) setTimeout(() => a.under.forEach(k => k.width = 0)); $('eye').hidden = true; drawLoop(null); if (a.its) { endCarry(a); drop(); } if (a.sels0) sels = a.sels0; if (a.before) ({ pages, cur } = a.before); if (a.k === 'draw') paint('ink'); else if (a.k === 'note') drawNotes(); else if (a.before) { paint(); drawFrame(); } }
 const two = () => { const [a, b] = [...touches.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1 }; };
 function startPinch() { pinch = two(); }
 function doPinch() { if (touches.size < 2) return; const n = two(); view.x += n.x - pinch.x; view.y += n.y - pinch.y; zoomAt(n.x, n.y, n.d / pinch.d); pinch = n; }
@@ -735,11 +764,12 @@ function unpour(x, y) {
   const rubber = i => i.t === 's' && i.tool === 'eraser', kinds = [i => i.t === 't', i => i.t === 's' && i.tool !== 'hl', i => i.tool === 'hl', i => i.t === 'f' || i.t === 'i'];
   let hit = null; // lo pintado más cerca del dedo; a la misma distancia, lo de más arriba
   for (const l of [...p.layers].reverse()) if (!l.hidden) { const its = Ink.itemsOf(p, l); kinds.forEach((is, k) => {
-    if (!its.some(i => is(i) && !rubber(i))) return; const img = shot(l, its.filter(i => is(i) || rubber(i))), at = spots.find(q => (!hit || q[0] < hit.at[0]) && img.data[(q[2] * W + q[1]) * 4 + 3] > 100); if (at) hit = { l, its, k, at, img };
+    if (!its.some(i => is(i) && !rubber(i))) return; const bx = Math.max(0, cx - R), by = Math.max(0, cy - R), n = 2 * R + 1, D = Ink.piece({ ...p, items: its.filter(i => is(i) || rubber(i)).map(i => i.tool === 'pencil' ? { ...i, tool: 'pen' } : i) }, { x: bx / FS, y: by / FS, w: n / FS, h: n / FS }, FS, [l], true).getImageData(0, 0, n, n).data;
+    const at = spots.find(q => (!hit || q[0] < hit.at[0]) && D[((q[2] - by) * n + q[1] - bx) * 4 + 3] > 100); if (at) hit = { l, its, k, at };
   }); }
   if (!hit) return toast('Ahí no hay nada que borrar.');
-  const { l, its, k, at, img } = hit, mix = k === 1 || k === 3, mine = i => !rubber(i) && (mix ? kinds[1](i) || kinds[3](i) : kinds[k](i)), X = at[1], Y = at[2];
-  const imgs = mix ? [shot(l, its.filter(i => mine(i) || rubber(i))), ...(its.some(i => kinds[1](i) && !rubber(i)) ? [k === 1 ? img : shot(l, its.filter(i => kinds[1](i)))] : [])] : [img];
+  const { l, its, k, at } = hit, img = hit.k === 0 || hit.k === 2 ? shot(hit.l, hit.its.filter(i => kinds[hit.k](i) || rubber(i))) : null, mix = k === 1 || k === 3, mine = i => !rubber(i) && (mix ? kinds[1](i) || kinds[3](i) : kinds[k](i)), X = at[1], Y = at[2];
+  const imgs = mix ? [shot(l, its.filter(i => mine(i) || rubber(i))), ...(its.some(i => kinds[1](i) && !rubber(i)) ? [shot(l, its.filter(i => kinds[1](i) || rubber(i)))] : [])] : [img];
   const top = k === 3 && Pick.at(its.filter(kinds[3]), (X + .5) / FS, (Y + .5) / FS, 0), z = Bucket.blob(imgs, X, Y, top && top.t === 'i'); if (!z) return;
   const cut = new Map();
   for (const i of its) if (mine(i)) {
@@ -785,7 +815,7 @@ function startCarry() {
   g.getContext('2d').drawImage(src, b.x * RES, b.y * RES, b.w * RES, b.h * RES, 0, 0, g.width, g.height); g.hidden = true; document.body.append(g); act.ghost = g;
   if (!thumbsVisible()) {
     const mk = (kind, v, label, pic) => { const e = document.createElement('div'); e.dataset.drop = kind; e.dataset.v = v; if (pic) e.append(pic); const s = document.createElement('span'); s.textContent = label; e.append(s); return e; };
-    $('strip').replaceChildren(...pages.flatMap((p, i) => i === cur ? [] : [mk('page', i, i + 1, thumbCache.has(p) || Math.abs(i - cur) < 4 ? thumb(p) : null)]), mk('new', page().o, '+ Hoja'), mk('newlayer', '', '+ Capa'));
+    $('strip').replaceChildren(...pages.flatMap((p, i) => i === cur ? [] : [mk('page', i, i + 1, thumbCache.has(p) || Math.abs(i - cur) < 4 ? thumb(p, true) : null)]), mk('new', page().o, '+ Hoja'), mk('newlayer', '', '+ Capa'));
     $('strip').hidden = false; $('pager').style.visibility = $('sideBtns').style.visibility = $('dockBtn').style.visibility = 'hidden'; const next = $('strip').querySelector(`[data-v="${cur + 1}"]`); if (next) $('strip').scrollLeft = next.offsetLeft - 60;
   }
   act.auto = setInterval(() => { // cerca del borde de la lista, se desplaza sola
@@ -1001,7 +1031,7 @@ async function pdfOf(b, list, step = () => {}, edit) {
 const ios = /iPad|iPhone/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 async function handOver(file) { // en iPad, la hoja de compartir permite guardar en Archivos; en los demás, descarga
   if (ios && navigator.canShare && navigator.canShare({ files: [file] })) for (let k = 0; k < 2; k++) {
-    try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') throw { code: 'declined' }; if (k || e.name !== 'NotAllowedError') break; }
+    try { return await Promise.race([navigator.share({ files: [file] }), new Promise(ok => setTimeout(() => addEventListener('pointerdown', ok, { once: true, capture: true }), 1500))]); } catch (e) { if (e.name === 'AbortError') throw { code: 'declined' }; if (k || e.name !== 'NotAllowedError') break; }
     if (!await new Promise(ok => { // si tarda en prepararse, el iPad exige otro toque. Sin él acabaría en Descargas, con otro nombre
       const d = $('menu'), no = () => ok(false); $('toast').hidden = true; if (d.open) d.close(); menu(`«${file.name}» está listo`, [['Guardar', () => {}, 'go']]); d.querySelector('.go').onclick = () => { d.removeEventListener('close', no); d.close(); ok(true); }; d.addEventListener('close', no, { once: true });
     })) throw { code: 'declined' };
@@ -1138,7 +1168,7 @@ async function home() {
   const more = (label, fn) => { const x = mk('button', 'more'); x.innerHTML = I.dots; x.setAttribute('aria-label', 'Opciones de ' + label); x.onclick = fn; return x; };
   for (const d of kidsOf(here)) {
     const its = list.filter(b => inDir(b, d.id)), subs = kidsOf(d.id).length, e = mk('div', 'tile dir'), o = mk('button', 'open'), f = mk('span', 'folder'); e.dataset.dir = d.id; if (d.color) f.style.setProperty('--fc', d.color); e.dataset.pin = d.pin ? 1 : '';
-    for (const b of its.slice(0, 3)) { const p = await first(b); if (p) f.append(thumb(p)); }
+    for (const b of its.slice(0, 3)) { const p = await first(b); if (p) f.append(thumb(p, true)); }
     if (d.pin) { const i = mk('i', 'pinned'); i.innerHTML = I.pin; i.title = 'Fijada'; f.append(i); }
     o.append(f, mk('strong', '', d.name), mk('small', '', [subs && many(subs, 'carpeta'), (its.length || !subs) && many(its.length, 'pizarra')].filter(Boolean).join(', '))); o.onclick = () => enter(d.id);
     e.append(o, more(d.name, () => dirMenu(d))); els.push(e);
@@ -1147,7 +1177,7 @@ async function home() {
   for (const b of list) {
     if (!inDir(b, here)) continue; const p = await first(b); if (!p) continue;
     const d = mk('div', 'tile board'), o = mk('button', 'open'); d.dataset.id = b.id; o.onclick = () => openBoard(b.id);
-    o.append(thumb(p), mk('strong', '', b.name || 'Sin nombre'), mk('small', '', many(b.pageIds.length, 'hoja') + ', ' + new Date(b.updated).toLocaleDateString('es', { day: 'numeric', month: 'short' })));
+    o.append(thumb(p, true), mk('strong', '', b.name || 'Sin nombre'), mk('small', '', many(b.pageIds.length, 'hoja') + ', ' + new Date(b.updated).toLocaleDateString('es', { day: 'numeric', month: 'short' })));
     d.append(o, more(b.name || 'pizarra', () => boardMenu(b))); els.push(d);
   }
   if (board || home.run !== run) return;

@@ -102,10 +102,11 @@ const Ink = (() => {
   function drawOn(c, it) {
     const draw = it.t === 'f' ? fillOn : it.t === 'i' ? photoOn : it.t === 't' ? text : strokeOn; if (!it.cut && !it.clip) return draw(c, it);
     scratch ||= document.createElement('canvas').getContext('2d'); // lleva trozos borrados: se recorta aparte
-    scratch.canvas.width = c.canvas.width; scratch.canvas.height = c.canvas.height; scratch.setTransform(c.getTransform()); draw(scratch, it);
+    const T = c.getTransform(), b = Pick.box(it), m = it.t === 's' ? it.size : it.t === 't' ? it.size / 2 : 2, x = Math.max(0, Math.floor((b.x - m) * T.a + T.e)), y = Math.max(0, Math.floor((b.y - m) * T.d + T.f)), w = Math.min(c.canvas.width, Math.ceil((b.x + b.w + m) * T.a + T.e)) - x, h = Math.min(c.canvas.height, Math.ceil((b.y + b.h + m) * T.d + T.f)) - y;
+    if (w < 1 || h < 1) return; scratch.canvas.width = w; scratch.canvas.height = h; scratch.setTransform(T.a, 0, 0, T.d, T.e - x, T.f - y); draw(scratch, it); // solo el trozo que ocupa
     for (const e of it.cut || []) strokeOn(scratch, { ...e, tool: 'eraser' });
     for (const k of it.clip || []) { scratch.globalCompositeOperation = k.out ? 'destination-out' : 'destination-in'; fillOn(scratch, { color: '#000', paths: k.paths || [k.poly] }); } // cortado con el boli de seleccionar o con el cubo de borrar
-    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(scratch.canvas, 0, 0); c.restore();
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(scratch.canvas, x, y); c.restore();
   }
   const photoOn = (c, it) => photo(c, it, pics.get(it.asset));
   const stroke = (it, K) => { for (const c of it.t !== 's' ? [K.fill] : targets(it, K)) drawOn(c, it); };
@@ -173,6 +174,8 @@ const Ink = (() => {
   }
   const hlBlend = page => (PAPERS[page.paper] || {}).dark ? { op: 'source-over', alpha: .45 } : { op: 'multiply', alpha: 1 };
 
+  const over = (to, src) => { to.save(); to.setTransform(1, 0, 0, 1, 0, 0); to.drawImage(src, 0, 0); to.restore(); }; // un lienzo sobre otro igual
+  const twin = out => { const c = document.createElement('canvas'); c.width = out.canvas.width; c.height = out.canvas.height; const x = c.getContext('2d'); x.setTransform(out.getTransform()); return x; };
   function sheet(page, like) { // lienzo auxiliar del mismo tamaño que otro
     const { w, h } = sizeOf(page), c = document.createElement('canvas'); c.width = like.width; c.height = like.height;
     const x = c.getContext('2d'); x.scale(c.width / w, c.height / h); return x;
@@ -185,15 +188,15 @@ const Ink = (() => {
       if (layer.hidden) continue; const items = itemsOf(page, layer); if (!items.length) continue;
       for (const it of items) if (it.t === 'i' && !it.e) drawOn(out, it);
       if (items.some(isInk)) {
-        K ||= { fill: sheet(page, out.canvas), hl: sheet(page, out.canvas), ink: sheet(page, out.canvas) }; drawInk(K, page, items);
-        out.drawImage(K.fill.canvas, 0, 0, w, h); let src = K.hl.canvas;
+        K ||= { fill: twin(out), hl: twin(out), ink: twin(out) }; drawInk(K, page, items);
+        over(out, K.fill.canvas); let src = K.hl.canvas;
         if (glass && b.op === 'multiply') {
-          glass.globalCompositeOperation = 'multiply'; glass.drawImage(src, 0, 0, w, h); glass.globalCompositeOperation = 'source-over';
-          mask ||= sheet(page, out.canvas); mask.clearRect(0, 0, w, h); mask.drawImage(src, 0, 0, w, h);
-          mask.globalCompositeOperation = 'destination-in'; mask.drawImage(out.canvas, 0, 0, w, h); mask.globalCompositeOperation = 'source-over'; src = mask.canvas;
+          glass.globalCompositeOperation = 'multiply'; over(glass, src); glass.globalCompositeOperation = 'source-over';
+          mask ||= twin(out); mask.clearRect(0, 0, w, h); over(mask, src);
+          mask.globalCompositeOperation = 'destination-in'; over(mask, out.canvas); mask.globalCompositeOperation = 'source-over'; src = mask.canvas;
         }
-        out.globalCompositeOperation = b.op; out.globalAlpha = b.alpha; out.drawImage(src, 0, 0, w, h);
-        out.globalCompositeOperation = 'source-over'; out.globalAlpha = 1; out.drawImage(K.ink.canvas, 0, 0, w, h);
+        out.globalCompositeOperation = b.op; out.globalAlpha = b.alpha; over(out, src);
+        out.globalCompositeOperation = 'source-over'; out.globalAlpha = 1; over(out, K.ink.canvas);
       }
       for (const it of items) if (it.t === 't') drawOn(out, it);
     }
@@ -206,7 +209,12 @@ const Ink = (() => {
     paper(out, page); flatten(out, page, layers, bitmaps);
     return out.canvas;
   }
+  // Un trozo {x, y, w, h} de la hoja, sin pintar el resto. bare: sin papel, sobre transparente.
+  function piece(page, b, scale, layers = layersOf(page), bare) {
+    const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }); c.width = Math.ceil(b.w * scale); c.height = Math.ceil(b.h * scale); g.setTransform(scale, 0, 0, scale, -b.x * scale, -b.y * scale); if (!bare) paper(g, page);
+    flatten(g, { ...page, items: page.items.filter(i => { const q = Pick.box(i), m = i.t === 's' ? i.size : 8; return Pick.meet({ x: q.x - m, y: q.y - m, w: q.w + 2 * m, h: q.h + 2 * m }, b); }) }, layers); return g;
+  }
   const loadFonts = () => Promise.all(Object.values(FONTS).map(f => document.fonts.load('20px ' + f.css, 'Aáñ'))).catch(() => {});
 
-  return { pics, MM, GRID, sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, paper, layersOf, itemsOf, drawPhotos, drawInk, drawText, hlBlend, stroke, drawOn, fillOn, flatten, compose, loadFonts };
+  return { pics, MM, GRID, sizeOf, PAPERS, FONTS, TOOLS, LH, segment, targets, textBox, fontOf, paper, layersOf, itemsOf, drawPhotos, drawInk, drawText, hlBlend, stroke, drawOn, fillOn, flatten, compose, piece, loadFonts };
 })();
