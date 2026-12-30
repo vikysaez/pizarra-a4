@@ -409,9 +409,14 @@ function dragSel(x, y) {
   $('cSel').style.transform = `translate(${ox * (1 - f) + tx}px,${oy * (1 - f) + ty}px) scale(${f})`;
   frameAt({ x: a.b.x + tx, y: a.b.y + ty, w: a.b.w * f, h: a.b.h * f });
 }
-function settle(a) { // las piezas con trozos borrados pasan arriba de su capa, para que la goma antigua no las vuelva a cortar
-  const done = new Map(a.its.map(i => [i.id, Pick.transform(i, a.T)])), old = page().items, moved = i => done.has(i.id) && done.get(i.id).cut;
-  drop(); pages = withPage({ ...page(), items: [...old.filter(i => !moved(i)).map(i => done.get(i.id) || i), ...old.filter(moved).map(i => done.get(i.id))] });
+// Lo que se mueve no debe quedar bajo gomas pasadas antes por su sitio nuevo (se borraría solo): si las hay, pasa arriba de su capa.
+function place(done) {
+  const old = page().items, now = old.map(i => done.get(i.id) || i), mine = Ink.itemsOf({ ...page(), items: now }, layer()), up = [...done.values()].some(i => i.cut || Pick.carry(mine, i) !== i);
+  return up ? [...now.filter(i => !done.has(i.id)), ...now.filter(i => done.has(i.id))] : now;
+}
+function settle(a) {
+  const items = place(new Map(a.its.map(i => [i.id, Pick.transform(i, a.T)])));
+  drop(); pages = withPage({ ...page(), items });
   undo.push(a.before); redo = []; queueSave(); paint('mine'); ui(); queueThumbs();
 }
 function drawLoop(path) { $('loop').toggleAttribute('hidden', !path); if (path) $('loop').firstElementChild.setAttribute('d', 'M' + path.map(p => p.map(v => v.toFixed(1)).join(' ')).join('L')); }
@@ -746,7 +751,7 @@ $('opts').onclick = e => {
   if (d.do === 'edit') openEdit(sels[0]);
   if (d.do === 'del') delSel();
   if (d.do === 'dup') { const n = pieces().map(h => ({ ...Pick.transform(h.in, { dx: 24, dy: 24 }), id: uid() })); cutSel = null; sels = n.map(i => i.id); change(items => [...items, ...n]); }
-  if (d.do === 'turn') { const all = mineItems(); change(items => { const i = one(), n = Pick.turn(Pick.carry(all, i)); return n.cut ? [...items.filter(x => x !== i), n] : items.map(x => x === i ? n : x); }); }
+  if (d.do === 'turn') { change(() => { const i = one(); return place(new Map([[i.id, Pick.turn(Pick.carry(mineItems(), i))]])); }); }
   if (d.do === 'whole' || d.do === 'part') { prefs.part = d.do === 'part'; savePrefs(); drawOpts(); }
 };
 function setColor(c, keep) {
